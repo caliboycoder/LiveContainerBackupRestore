@@ -14,7 +14,7 @@
 #define LCB_COMMIT ""
 #endif
 
-NSString *const LCBRepository = @"caliboycoder/LiveContainer-Backup-Restore";
+NSString *const LCBRepository = @"caliboycoder/LiveContainerBackupRestore";
 
 static const int64_t LCBMaxMetaBytes = 64 * 1024;
 static const int64_t LCBMaxDylibBytes = 64 * 1024 * 1024;

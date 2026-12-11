@@ -165,7 +165,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
                @"Built-in SideStore data stays unless you choose otherwise. LiveContainer closes when the restore is done.";
     case LCBSectionApps:
         if (_scan && _scan.excludedCacheBytes > 0 && !self.settings.includeCaches) {
-            return [NSString stringWithFormat:@"Sizes without caches. Caches left out: %@.", LCBFormatBytes(_scan.excludedCacheBytes)];
+            return [NSString stringWithFormat:@"Sizes before compression, without caches. Caches left out: %@.", LCBFormatBytes(_scan.excludedCacheBytes)];
         }
         return nil;
     case LCBSectionButton:
@@ -182,6 +182,33 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:style reuseIdentifier:nil];
     cell.textLabel.numberOfLines = 0;
     cell.detailTextLabel.numberOfLines = 0;
+    return cell;
+}
+
+/// Title on the left, value on the right. UIListContentConfiguration moves the value below the
+/// title when both do not fit side by side, so long texts never overlap.
+- (UITableViewCell *)valueCell:(NSString *)title value:(NSString *)value {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UIListContentConfiguration *config = [UIListContentConfiguration valueCellConfiguration];
+    config.text = title;
+    config.secondaryText = value;
+    config.prefersSideBySideTextAndSecondaryText = YES;
+    config.textProperties.numberOfLines = 0;
+    config.secondaryTextProperties.numberOfLines = 0;
+    cell.contentConfiguration = config;
+    return cell;
+}
+
+/// Title with a smaller grey line below it.
+- (UITableViewCell *)subtitleCell:(NSString *)title detail:(NSString *)detail {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
+    config.text = title;
+    config.secondaryText = detail;
+    config.textProperties.numberOfLines = 0;
+    config.secondaryTextProperties.numberOfLines = 0;
+    config.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+    cell.contentConfiguration = config;
     return cell;
 }
 
@@ -212,15 +239,20 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     LCBSettings *s = self.settings;
     switch (indexPath.section) {
     case LCBSectionStatus: {
-        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"Running in";
-            cell.detailTextLabel.text = self.env.isLiveProcess ? [self.env.hostName stringByAppendingString:@" (multitask window)"] : self.env.hostName;
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"LiveContainer";
-            cell.detailTextLabel.text = self.env.lcVersion ?: @"unknown version";
-        } else {
+            UITableViewCell *cell = [self valueCell:@"Running in"
+                                              value:self.env.isLiveProcess ? [self.env.hostName stringByAppendingString:@" (multitask window)"] : self.env.hostName];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        if (indexPath.row == 1) {
+            UITableViewCell *cell = [self valueCell:@"LiveContainer" value:self.env.lcVersion ?: @"unknown version"];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleDefault];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        {
             cell.textLabel.text = @"Backup and restore are not available in multitask windows. Close this window and open the app normally, "
                                   @"or use LiveContainer itself.";
             cell.textLabel.textColor = UIColor.systemOrangeColor;
@@ -232,9 +264,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         case 0:
             return [self actionCell:@"Back Up Now" destructive:NO];
         case 1: {
-            UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
-            cell.textLabel.text = @"Save to";
-            cell.detailTextLabel.text = s.destinationName ?: @"Choose a folder…";
+            UITableViewCell *cell = [self valueCell:@"Save to" value:s.destinationName ?: @"Choose a folder…"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.userInteractionEnabled = !_busy && !self.env.isLiveProcess;
             return cell;
@@ -244,36 +274,35 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         case 3:
             return [self switchCell:@"Include caches" on:s.includeCaches tag:LCBSwitchCaches];
         default: {
-            UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"Last backup";
+            NSString *detail = @"Never";
             if (s.lastBackupDate) {
                 NSString *when = [NSDateFormatter localizedStringFromDate:s.lastBackupDate dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
-                cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@\n%@", when, LCBFormatBytes(s.lastBackupBytes), s.lastBackupName ?: @""];
-            } else {
-                cell.detailTextLabel.text = @"Never";
+                detail = [NSString stringWithFormat:@"%@ · %@\n%@", when, LCBFormatBytes(s.lastBackupBytes), s.lastBackupName ?: @""];
             }
+            UITableViewCell *cell = [self subtitleCell:@"Last backup" detail:detail];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
             return cell;
         }
         }
     case LCBSectionRestore:
         return [self actionCell:@"Restore from Backup…" destructive:YES];
     case LCBSectionApps: {
-        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UITableViewCell *cell;
         if (self.env.isLiveProcess) {
-            cell.textLabel.text = @"Not available here";
+            cell = [self valueCell:@"Not available here" value:nil];
         } else if (_loadingApps) {
-            cell.textLabel.text = @"Calculating…";
+            cell = [self valueCell:@"Calculating…" value:nil];
         } else if (indexPath.row < (NSInteger)_apps.count) {
             LCBAppRecord *app = _apps[indexPath.row];
-            cell.textLabel.text = app.name;
-            cell.detailTextLabel.text = LCBFormatBytes(app.bytes);
+            cell = [self valueCell:app.name value:LCBFormatBytes(app.bytes)];
         } else {
-            cell.textLabel.text = @"Total backup size (before compression)";
-            cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-            cell.detailTextLabel.text = LCBFormatBytes(_scan.totalBytes);
+            cell = [self valueCell:@"Total" value:LCBFormatBytes(_scan.totalBytes)];
+            UIListContentConfiguration *config = (UIListContentConfiguration *)cell.contentConfiguration;
+            config.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+            config.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+            cell.contentConfiguration = config;
         }
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
         return cell;
     }
     case LCBSectionButton:
@@ -284,12 +313,14 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     case LCBSectionUpdates:
         return [self updateCellForRow:indexPath.row];
     case LCBSectionAbout: {
-        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"LiveContainerBackupRestore";
-            cell.detailTextLabel.text = LCBToolVersion;
+            UITableViewCell *cell = [self subtitleCell:@"LiveContainerBackupRestore"
+                                                detail:[@"Version " stringByAppendingString:[LCBUpdater currentVersionText]]];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        } else if (indexPath.row == 1) {
+            return cell;
+        }
+        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleDefault];
+        if (indexPath.row == 1) {
             cell.textLabel.text = @"Share log";
             cell.textLabel.textColor = self.view.tintColor;
         } else {
