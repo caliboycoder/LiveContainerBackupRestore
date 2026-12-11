@@ -1,6 +1,6 @@
-# LCBackup
+# LiveContainer Backup & Restore (LCBackup)
 
-Full backup and restore for [LiveContainer](https://github.com/LiveContainer/LiveContainer), as a single tweak dylib.
+Full backup and restore for [LiveContainer](https://github.com/LiveContainer/LiveContainer), as a single tweak dylib (`LCBackup.dylib`).
 
 If your certificate gets revoked or a SideStore refresh is missed, LiveContainer stops opening, and a reinstall used to mean setting up every app again. With LCBackup you keep a backup file in iCloud Drive. After reinstalling LiveContainer you restore it, and all apps, their data, logins, tweaks and settings come back.
 
@@ -21,6 +21,7 @@ No new IPA is needed. You copy `LCBackup.dylib` into LiveContainer's **Tweaks** 
   - Three-finger long press (1 second) anywhere.
   - A floating button inside LiveContainer.
   - A floating button inside apps (optional).
+- **One-tap updates.** The panel checks GitHub for a newer release and installs it. The download is verified against the release's SHA-256 before it replaces the installed dylib.
 - **Readable without LCBackup.** A Mac can open a backup with Apple's `aea` and `aa` tools (see [Opening a backup on a Mac](#opening-a-backup-on-a-mac)).
 
 ## Before you need it: the cheapest fix
@@ -31,7 +32,7 @@ You need the backup when the old app was deleted, when you sign with a different
 
 ## Install (current LiveContainer, nothing reinstalled)
 
-1. Download `LCBackup.dylib` from [Releases](https://github.com/caliboycoder/LCBackup/releases/latest) to the Files app. Keep a copy in iCloud Drive next to your backups; you need it for restoring.
+1. Download `LCBackup.dylib` from [Releases](https://github.com/caliboycoder/LiveContainer-Backup-Restore/releases/latest) to the Files app. Keep a copy in iCloud Drive next to your backups; you need it for restoring.
 2. In LiveContainer, open the **Tweaks** tab (top level, not inside a folder), tap **+** → **Import Tweak**, and choose `LCBackup.dylib`. Files at the top level of Tweaks are global tweaks and load into every app.
 3. Tap the **Sign** button (signature icon, top right of the Tweaks tab) and wait until it finishes. Importing changes the file (LiveContainer adds an rpath), so the downloaded signature is no longer valid. iOS only loads the dylib after LiveContainer has signed it with your certificate. Opening any app in LiveContainer also signs it, because LiveContainer signs global tweaks before it launches an app.
 
@@ -42,6 +43,15 @@ Now open any app in LiveContainer the normal way (not in a multitask window) and
 First make sure the dylib is signed (step 3 above). With this option LiveContainer loads the dylib at startup, before it would sign anything. In LiveContainer go to **Settings**, scroll to the bottom, and tap the version text 5 times to show the developer options. Turn on **Load Tweaks to LiveContainer Itself**, then close LiveContainer from the app switcher and open it again. A floating LCBackup button appears in LiveContainer's own screen.
 
 Backups and restores are cleanest from there, because no app is running while its data is copied or replaced. It is also the only way to restore on a fresh install that has no apps yet.
+
+## Updating LCBackup
+
+Open the panel and scroll to **Updates**. LCBackup checks GitHub when you open the panel (at most every 12 hours), and **Check for Updates** checks right away. If a newer version exists, tap **Install Update**.
+
+- **Inside LiveContainer itself:** the update is signed with LiveContainer's certificate right away. Close LiveContainer in the app switcher and open it again.
+- **Inside an app:** the new file becomes active the next time you open an app from LiveContainer, which signs it first. If LiveContainer itself then shows "Failed to load tweaks", tap **Sign** in the Tweaks tab and reopen LiveContainer.
+
+The first version (December 11, 2026) has no updater, so replace it once by hand: delete the old `LCBackup.dylib` in the Tweaks tab, import the new one, tap **Sign**, and restart LiveContainer.
 
 ## Make a backup
 
@@ -71,6 +81,17 @@ The file is named `LiveContainer-YYYY-MM-DD-HHMM.lcbackup`. Make a new backup af
 If the backup came from another Apple ID, each app and tweak is re-signed the first time you open it. If an app still does not open, long-press it, open its settings and tap **Force Sign**.
 
 You can turn **Load Tweaks to LiveContainer Itself** off again afterwards.
+
+## Restoring on another iPhone
+
+This works, for example backing up on an iPhone 15 Pro and restoring on an iPhone 13. App bundles inside LiveContainer are ordinary decrypted arm64 apps and do not depend on the iPhone model.
+
+- **Signing:** apps inside LiveContainer are not refreshed by SideStore one by one. Only LiveContainer (and SideStore) need the 7-day refresh. LiveContainer signs its apps with its own certificate and re-signs an app automatically when its signature does not fit the current certificate. On the new phone, each app is therefore re-signed the first time you open it, which takes a few seconds per app. You don't need to do anything, and the old phone's signatures don't matter. If an app still does not open, use **Force Sign** in its settings.
+- **Each phone refreshes itself:** each phone has its own LiveContainer and SideStore, and each has to be refreshed every 7 days.
+- **Same Apple ID on two phones:** this works, but a free Apple ID has limits on certificates and registered devices. When SideStore or iLoader sets up the second phone, it can create a new certificate and revoke the old one, and the first phone then needs a refresh before its apps open again. A separate Apple ID per phone avoids that, and LCBackup moves the logins to the other Apple ID's keychain automatically.
+- **iOS version:** the other iPhone must run an iOS version that every app supports (each app's minimum iOS).
+- **Logins:** most logins move over. Some apps tie a session to the device (Secure Enclave keys, device checks, a different identifier for vendor) and ask you to sign in again on the new phone.
+- **Sharing with other people:** a backup with **Include logins** contains your accounts and session tokens, and your app data. Never give it to someone else. For a backup you want to share, turn **Include logins** off. Only share apps you are allowed to share.
 
 ## What is in a backup
 
@@ -124,6 +145,7 @@ LCBackup leaves them out by default. Backups are smaller and faster, and you los
 - **No floating button in LiveContainer after a fresh install.** The Tweaks tab needs a second item (create a folder). Check that "Load Tweaks to LiveContainer Itself" is on and that the dylib is signed, then fully close and reopen LiveContainer.
 - **"Only one app's logins were readable from here."** Make the backup from LiveContainer itself instead (see above).
 - **An app crashes or asks to reinstall after a restore.** Long-press it → settings → **Force Sign**.
+- **Update says "No release with update information was found".** Only releases from version 2 on carry `release-meta.json`. Install the latest release by hand once.
 - **Log.** The panel has **Share log**. The log is also in Files → On My iPhone → LiveContainer → LCBackup → `log.txt`.
 
 ## Opening a backup on a Mac
@@ -143,7 +165,7 @@ make SDK=/path/to/iPhoneOS.sdk         # or an explicit SDK
 make test                              # macOS tests of the backup/restore core
 ```
 
-GitHub Actions builds every push. Every push to `main` publishes a release with `LCBackup.dylib`. Design notes and the LiveContainer internals it relies on are in [docs/DESIGN.md](docs/DESIGN.md).
+GitHub Actions builds every push. Every push to `main` (except docs-only changes) publishes a release with `LCBackup.dylib` and `release-meta.json`, which the in-app updater reads. Design notes and the LiveContainer internals it relies on are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
 

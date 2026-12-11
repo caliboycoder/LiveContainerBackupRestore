@@ -18,6 +18,13 @@ clang -fobjc-arc -fmodules -Wall -Wextra -Wno-unused-parameter -Werror -g -fsani
 
 "$OUT/test_core" "$WORK"
 
+# Updater: release-meta.json validation (set LCB_TEST_ONLINE=1 to also install the latest release
+# from GitHub into a temporary folder). Built as a very old build so every release is newer.
+clang -fobjc-arc -fmodules -Wall -Wextra -Wno-unused-parameter -Werror -g -fsanitize=address,undefined \
+  -DLCB_VERSION='"test"' -DLCB_COMMIT_TIME=1 -ISources Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBUpdater.m \
+  tests/test_updater.m -framework Foundation -o "$OUT/test_updater"
+"$OUT/test_updater" "$WORK-updater"
+
 # Cross-check with the system tools: password material is "LCBackup-v1:" + password.
 aea decrypt -i "$WORK/backup.lcbackup" -o "$WORK/backup.aar" -password-value 'LCBackup-v1:correct horse' >/dev/null
 aa list -i "$WORK/backup.aar" > "$WORK/list.txt"

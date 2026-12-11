@@ -45,12 +45,17 @@ jobs:
           # The keychain helpers must call through __DATA pointers, not the GOT (see LCBKeychain.m).
           xcrun dyld_info -fixups build/LCBackup.dylib | grep '__data' | grep -q '_SecItemCopyMatching'
           shasum -a 256 build/LCBackup.dylib | tee build/LCBackup.dylib.sha256
+      - name: Release metadata (read by the in-app updater)
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: python3 scripts/release-meta.py "$TAG" build/LCBackup.dylib build/release-meta.json
       - uses: actions/upload-artifact@v4
         with:
           name: LCBackup
           path: |
             build/LCBackup.dylib
             build/LCBackup.dylib.sha256
+            build/release-meta.json
           if-no-files-found: error
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -77,11 +82,12 @@ jobs:
           {
             echo "Built from $GITHUB_SHA."
             echo
-            echo "Install: LiveContainer → Tweaks tab (top level) → + → Import Tweak → LCBackup.dylib, then tap Sign."
+            echo "Already installed (from version 2 on): LCBackup panel → Updates → Install Update."
+            echo "New install: LiveContainer → Tweaks tab (top level) → + → Import Tweak → LCBackup.dylib, then tap Sign."
             echo "Open it with a three-finger long press (1 second) inside any app, or with the floating button in LiveContainer."
             echo "Full instructions: https://github.com/$GH_REPO#readme"
             echo
             echo "LCBackup.dylib SHA-256: $(cut -d' ' -f1 LCBackup.dylib.sha256)"
           } > notes.md
-          gh release create "$TAG" LCBackup.dylib --repo "$GH_REPO" --target "$GITHUB_SHA" \
+          gh release create "$TAG" LCBackup.dylib release-meta.json --repo "$GH_REPO" --target "$GITHUB_SHA" \
             --title "LCBackup $TAG" --notes-file notes.md --latest

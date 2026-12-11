@@ -21,6 +21,8 @@
         _lastBackupDate = [d[@"lastBackupDate"] isKindOfClass:NSDate.class] ? d[@"lastBackupDate"] : nil;
         _lastBackupName = [d[@"lastBackupName"] isKindOfClass:NSString.class] ? d[@"lastBackupName"] : nil;
         _lastBackupBytes = [d[@"lastBackupBytes"] unsignedLongLongValue];
+        _lastUpdateCheck = [d[@"lastUpdateCheck"] isKindOfClass:NSDate.class] ? d[@"lastUpdateCheck"] : nil;
+        _lastRelease = [d[@"lastRelease"] isKindOfClass:NSDictionary.class] ? d[@"lastRelease"] : nil;
         _buttonX = d[@"buttonX"] ? [d[@"buttonX"] doubleValue] : -1;
         _buttonY = d[@"buttonY"] ? [d[@"buttonY"] doubleValue] : -1;
     }
@@ -41,6 +43,8 @@
     if (self.destinationName) d[@"destinationName"] = self.destinationName;
     if (self.lastBackupDate) d[@"lastBackupDate"] = self.lastBackupDate;
     if (self.lastBackupName) d[@"lastBackupName"] = self.lastBackupName;
+    if (self.lastUpdateCheck) d[@"lastUpdateCheck"] = self.lastUpdateCheck;
+    if (self.lastRelease) d[@"lastRelease"] = self.lastRelease;
     [NSFileManager.defaultManager createDirectoryAtPath:_path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     if (![d writeToFile:_path atomically:YES]) {
         LCBLog(@"settings: could not save %@", _path);

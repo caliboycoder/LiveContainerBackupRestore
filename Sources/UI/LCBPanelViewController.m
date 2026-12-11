@@ -2,6 +2,7 @@
 #import "../LCBArchive.h"
 #import "../LCBCommon.h"
 #import "../LCBOperations.h"
+#import "../LCBUpdater.h"
 #import "LCBPresenter.h"
 #import "LCBProgressViewController.h"
 
@@ -9,7 +10,6 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static NSString *const LCBProjectURL = @"https://github.com/caliboycoder/LCBackup";
 
 typedef NS_ENUM(NSInteger, LCBSection) {
     LCBSectionStatus,
@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, LCBSection) {
     LCBSectionRestore,
     LCBSectionApps,
     LCBSectionButton,
+    LCBSectionUpdates,
     LCBSectionAbout,
     LCBSectionCount,
 };
@@ -42,6 +43,10 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     BOOL _loadingApps;
     LCBPickerMode _pickerMode;
     BOOL _busy;
+    LCBRelease *_latest;
+    BOOL _checkingUpdate;
+    NSString *_updateError;
+    BOOL _updateInstalled;
 }
 
 - (instancetype)init {
@@ -65,6 +70,11 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     self.title = @"LCBackup";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
     [self reloadApps];
+    _latest = [LCBRelease releaseWithDictionary:self.settings.lastRelease];
+    NSDate *last = self.settings.lastUpdateCheck;
+    if (!last || -last.timeIntervalSinceNow > 12 * 3600 || -last.timeIntervalSinceNow < 0) {
+        [self checkForUpdates:NO];
+    }
 }
 
 - (void)close {
@@ -109,6 +119,8 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         return _loadingApps ? 1 : (NSInteger)_apps.count + 1;
     case LCBSectionButton:
         return 2;
+    case LCBSectionUpdates:
+        return (_updateInstalled || (_latest.isNewer && !_checkingUpdate)) ? 2 : 1;
     case LCBSectionAbout:
         return 3;
     }
@@ -125,6 +137,8 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         return @"Apps in this LiveContainer";
     case LCBSectionButton:
         return @"Opening LCBackup";
+    case LCBSectionUpdates:
+        return @"Updates";
     case LCBSectionAbout:
         return @"About";
     }
@@ -156,6 +170,10 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         return nil;
     case LCBSectionButton:
         return @"A three-finger long press (1 second) anywhere also opens LCBackup.";
+    case LCBSectionUpdates:
+        return [NSString stringWithFormat:@"Updates come from the releases of github.com/%@. The download is checked against the release's "
+                                          @"SHA-256 before it replaces the installed dylib.",
+                                          LCBRepository];
     }
     return nil;
 }
@@ -263,6 +281,8 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
             return [self switchCell:@"Floating button in LiveContainer" on:s.showButtonInLiveContainer tag:LCBSwitchButtonLC];
         }
         return [self switchCell:@"Floating button in apps" on:s.showButtonInApps tag:LCBSwitchButtonApps];
+    case LCBSectionUpdates:
+        return [self updateCellForRow:indexPath.row];
     case LCBSectionAbout: {
         UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
         if (indexPath.row == 0) {
@@ -291,10 +311,15 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         [self pickDestinationThen:nil];
     } else if (indexPath.section == LCBSectionRestore) {
         [self startRestore];
+    } else if (indexPath.section == LCBSectionUpdates && indexPath.row == 0) {
+        [self checkForUpdates:YES];
+    } else if (indexPath.section == LCBSectionUpdates && indexPath.row == 1 && !_updateInstalled) {
+        [self confirmUpdate];
     } else if (indexPath.section == LCBSectionAbout && indexPath.row == 1) {
         [self shareLog:[tableView cellForRowAtIndexPath:indexPath]];
     } else if (indexPath.section == LCBSectionAbout && indexPath.row == 2) {
-        [UIApplication.sharedApplication openURL:[NSURL URLWithString:LCBProjectURL] options:@{} completionHandler:nil];
+        NSURL *page = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:LCBRepository]];
+        [UIApplication.sharedApplication openURL:page options:@{} completionHandler:nil];
     }
 }
 
@@ -335,6 +360,131 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     share.popoverPresentationController.sourceView = sourceCell ?: self.view;
     share.popoverPresentationController.sourceRect = sourceCell ? sourceCell.bounds : CGRectZero;
     [self present:share completion:nil];
+}
+
+#pragma mark - Updates
+
+- (UITableViewCell *)updateCellForRow:(NSInteger)row {
+    if (row == 0) {
+        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
+        cell.textLabel.text = _checkingUpdate ? @"Checking for updates…" : @"Check for Updates";
+        cell.textLabel.textColor = self.view.tintColor;
+        NSString *detail = nil;
+        if (_updateError) {
+            detail = _updateError;
+        } else if (_latest && !_latest.isNewer) {
+            detail = @"LCBackup is up to date.";
+        }
+        NSDate *last = self.settings.lastUpdateCheck;
+        if (last && !_checkingUpdate) {
+            NSString *when = [NSDateFormatter localizedStringFromDate:last dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+            detail = detail ? [NSString stringWithFormat:@"%@ Checked %@.", detail, when] : [NSString stringWithFormat:@"Checked %@.", when];
+        }
+        cell.detailTextLabel.text = detail;
+        cell.userInteractionEnabled = !_busy && !_checkingUpdate;
+        return cell;
+    }
+    UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
+    if (_updateInstalled) {
+        cell.textLabel.text = @"Update installed";
+        cell.detailTextLabel.text = self.env.isLiveContainerUI
+                                        ? @"Close LiveContainer in the app switcher and open it again to use the new version."
+                                        : @"The new version starts the next time you open an app from LiveContainer.";
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        return cell;
+    }
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateStyle = NSDateFormatterMediumStyle;
+    NSString *date = [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:_latest.commitTime]];
+    cell.textLabel.text = [NSString stringWithFormat:@"Install Update (%@)", date];
+    cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    cell.textLabel.textColor = self.view.tintColor;
+    cell.detailTextLabel.text = _latest.notes.length ? _latest.notes : _latest.tag;
+    cell.userInteractionEnabled = !_busy;
+    return cell;
+}
+
+- (void)checkForUpdates:(BOOL)userInitiated {
+    if (_checkingUpdate) return;
+    _checkingUpdate = YES;
+    _updateError = nil;
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:LCBSectionUpdates] withRowAnimation:UITableViewRowAnimationNone];
+    [LCBUpdater fetchLatestWithCompletion:^(LCBRelease *release, NSError *error) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        self->_checkingUpdate = NO;
+        if (release) {
+            self->_latest = release;
+            self.settings.lastRelease = release.dictionaryRepresentation;
+            self.settings.lastUpdateCheck = NSDate.date;
+            [self.settings save];
+        } else if (userInitiated) {
+            self->_updateError = error.localizedDescription ?: @"Could not check for updates.";
+        }
+        [self.tableView reloadData];
+      });
+    }];
+}
+
+- (void)confirmUpdate {
+    LCBRelease *release = _latest;
+    if (!release.isNewer) return;
+    if (![LCBUpdater replaceablePathInEnvironment:self.env]) {
+        [self showError:@"This copy of LCBackup cannot replace itself. Download the new LCBackup.dylib from the release page and import it in "
+                        @"the Tweaks tab."];
+        return;
+    }
+    NSString *message = [NSString stringWithFormat:@"%@\n\n%@ · %@\n\nThe new version replaces the installed LCBackup.dylib.",
+                                                   release.notes.length ? release.notes : @"A newer LCBackup is available.", release.tag,
+                                                   LCBFormatBytes((uint64_t)release.sizeBytes)];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Update LCBackup?" message:message preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Update"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                              [weakSelf installUpdate:release];
+                                            }]];
+    [self present:alert completion:nil];
+}
+
+- (void)installUpdate:(LCBRelease *)release {
+    LCBProgressViewController *progress = [[LCBProgressViewController alloc] initWithTitle:@"Updating LCBackup"];
+    [progress setCancellable:NO];
+    [progress updatePhase:@"Downloading" fraction:0 detail:release.tag];
+    [self setBusy:YES];
+    LCBEnvironment *env = self.env;
+    [self present:progress
+               completion:^{
+                 [LCBUpdater installRelease:release
+                                environment:env
+                                   progress:^(double fraction) {
+                                     [progress updatePhase:@"Downloading" fraction:fraction detail:release.tag];
+                                   }
+                                 completion:^(BOOL signedNow, NSError *error) {
+                                   dispatch_async(dispatch_get_main_queue(), ^{
+                                     [progress dismissViewControllerAnimated:YES
+                                                                  completion:^{
+                                                                    [self setBusy:NO];
+                                                                    if (error) {
+                                                                        [self showError:[NSString stringWithFormat:@"Update failed.\n\n%@", error.localizedDescription]];
+                                                                        return;
+                                                                    }
+                                                                    self->_updateInstalled = YES;
+                                                                    [self.tableView reloadData];
+                                                                    NSString *text =
+                                                                        signedNow ? @"Close LiveContainer in the app switcher and open it again to use the new version."
+                                                                                  : @"The new version starts the next time you open an app from LiveContainer, "
+                                                                                    @"which signs it first. If LiveContainer itself shows \"Failed to load tweaks\", "
+                                                                                    @"tap Sign in the Tweaks tab and reopen LiveContainer.";
+                                                                    UIAlertController *done = [UIAlertController alertControllerWithTitle:@"Update Installed"
+                                                                                                                                  message:text
+                                                                                                                           preferredStyle:UIAlertControllerStyleAlert];
+                                                                    [done addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                                                                    [self present:done completion:nil];
+                                                                  }];
+                                   });
+                                 }];
+               }];
 }
 
 #pragma mark - Helpers

@@ -6,6 +6,8 @@
 SDK ?= $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
 CC ?= clang
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Commit time decides whether a release is newer (Sources/LCBUpdater.m).
+COMMIT_TIME ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 MIN_IOS ?= 15.0
 
 BUILD := build
@@ -15,7 +17,7 @@ SOURCES := $(wildcard Sources/*.m) $(wildcard Sources/UI/*.m)
 OBJECTS := $(patsubst %.m,$(BUILD)/obj/%.o,$(SOURCES))
 
 CFLAGS := -target arm64-apple-ios$(MIN_IOS) -isysroot $(SDK) -fobjc-arc -fmodules -fvisibility=hidden \
-          -O2 -g -Wall -Wextra -Wno-unused-parameter -Werror -DLCB_VERSION='"$(VERSION)"' -ISources
+          -O2 -g -Wall -Wextra -Wno-unused-parameter -Werror -DLCB_VERSION='"$(VERSION)"' -DLCB_COMMIT_TIME=$(COMMIT_TIME) -ISources
 LDFLAGS := -target arm64-apple-ios$(MIN_IOS) -isysroot $(SDK) -dynamiclib \
            -install_name @rpath/LCBackup.dylib -framework Foundation -framework UIKit -framework Security \
            -framework UniformTypeIdentifiers -lAppleArchive -Wl,-dead_strip
@@ -27,7 +29,7 @@ all: check-sdk $(OUT)
 check-sdk:
 	@test -d "$(SDK)" || (echo "iPhoneOS SDK not found. Pass SDK=/path/to/iPhoneOS.sdk"; exit 1)
 
-$(BUILD)/obj/%.o: %.m $(wildcard Sources/*.h) $(wildcard Sources/UI/*.h)
+$(BUILD)/obj/%.o: %.m $(wildcard Sources/*.h) $(wildcard Sources/UI/*.h) Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 

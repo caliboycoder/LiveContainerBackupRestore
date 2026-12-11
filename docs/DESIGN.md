@@ -229,6 +229,25 @@ It then checks every file, mode, symlink and setting, a simulated crash mid-swap
 on the next launch, cancellation, wrong password, non-backup files and hostile archive paths.
 Finally it opens the backup with Apple's `aea`/`aa` command-line tools.
 
+### 4.7 Updates
+
+`LCBUpdater` reads `https://github.com/caliboycoder/LiveContainer-Backup-Restore/releases/latest/download/release-meta.json`
+(written by `scripts/release-meta.py` in CI). A release is newer when its `commitTime` is later
+than the `LCB_COMMIT_TIME` baked in by the Makefile.
+
+Install steps:
+1. Download over HTTPS. Redirects are followed only within github.com / *.githubusercontent.com,
+   and the size is capped.
+2. Verify size, SHA-256 and that the file is a thin arm64 `MH_DYLIB`.
+3. Stage it as `.LCBackup-update.disabled` next to the installed dylib. TweakLoader never loads
+   that name, and `signTweaks` never signs it.
+4. In the LiveContainer UI process, sign the staged file with `+[LCUtils signFilesWithURLs:completionHandler:]`
+   (LiveContainer's own signer and certificate).
+5. `rename()` it over the `dladdr` path.
+
+Inside a guest app LiveContainer's signer is not loaded. LiveContainer signs the new file before
+the next app launch (`signTweaks` for the global folder).
+
 ## 5. Risks and limits
 
 - I cannot run it on the phone. Each build is tested by you, starting with a backup without

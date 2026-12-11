@@ -65,18 +65,22 @@ static UIWindowScene *LCBActiveWindowScene(void) {
     UIView *root = [UIView new];
     root.backgroundColor = UIColor.clearColor;
 
-    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
-    blur.frame = CGRectMake(4, 4, 48, 48);
-    blur.layer.cornerRadius = 24;
-    blur.clipsToBounds = YES;
-    blur.userInteractionEnabled = NO;
-    [root addSubview:blur];
-
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    // Solid blue disc with the Time Machine style "backup" symbol (clock with a circular arrow).
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.frame = CGRectMake(4, 4, 48, 48);
-    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold];
-    [button setImage:[UIImage systemImageNamed:@"archivebox.fill" withConfiguration:config] forState:UIControlStateNormal];
-    button.accessibilityLabel = @"LCBackup";
+    button.backgroundColor = UIColor.systemBlueColor;
+    button.tintColor = UIColor.whiteColor;
+    button.layer.cornerRadius = 24;
+    button.layer.borderWidth = 1.5;
+    button.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
+    button.layer.shadowColor = UIColor.blackColor.CGColor;
+    button.layer.shadowOpacity = 0.3;
+    button.layer.shadowRadius = 4;
+    button.layer.shadowOffset = CGSizeMake(0, 2);
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightBold];
+    UIImage *icon = [UIImage systemImageNamed:@"clock.arrow.circlepath" withConfiguration:config];
+    [button setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+    button.accessibilityLabel = @"LCBackup: back up or restore LiveContainer";
     [button addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
     [root addSubview:button];
 
