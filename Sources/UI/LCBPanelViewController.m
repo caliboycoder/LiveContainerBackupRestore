@@ -72,6 +72,11 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
     [self reloadApps];
     _latest = [LCBRelease releaseWithDictionary:self.settings.lastRelease];
+    if ([LCBUpdater installedPendingRestart]) {
+        // Installed in the background on this launch; the running code is still the old one.
+        _updateInstalled = YES;
+        _updateResult = LCBActivationInstalled;
+    }
     NSDate *last = self.settings.lastUpdateCheck;
     if (!last || -last.timeIntervalSinceNow > 12 * 3600 || -last.timeIntervalSinceNow < 0) {
         [self checkForUpdates:NO];

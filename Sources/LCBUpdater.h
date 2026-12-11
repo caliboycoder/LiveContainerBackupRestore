@@ -67,6 +67,9 @@ typedef NS_ENUM(NSInteger, LCBActivation) {
               progress:(nullable void (^)(double fraction))progress
             completion:(void (^)(LCBActivation result, NSError *_Nullable error))completion;
 
+/// YES once this process has put a new dylib in place (it runs after LiveContainer restarts).
++ (BOOL)installedPendingRestart;
+
 /// Puts a waiting update in place if it is signed (signing it first when possible).
 + (LCBActivation)activatePendingUpdateInEnvironment:(LCBEnvironment *)environment;
 

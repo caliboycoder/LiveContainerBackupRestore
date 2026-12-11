@@ -284,6 +284,12 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
     return path;
 }
 
+static BOOL gInstalledPendingRestart;
+
++ (BOOL)installedPendingRestart {
+    return gInstalledPendingRestart;
+}
+
 + (NSString *)pendingPathForTarget:(NSString *)target {
     return [target.stringByDeletingLastPathComponent stringByAppendingPathComponent:LCBPendingName];
 }
@@ -310,7 +316,8 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
         if (error) *error = LCBUpdateError(@"Could not replace the installed dylib. Nothing was changed.");
         return LCBActivationFailed;
     }
-    LCBLog(@"update: activated the new dylib (%@)", target.lastPathComponent);
+    gInstalledPendingRestart = YES;
+    LCBLog(@"update: activated the new dylib (%@); it runs after LiveContainer restarts", target.lastPathComponent);
     return LCBActivationInstalled;
 }
 
