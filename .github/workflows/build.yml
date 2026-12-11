@@ -1,0 +1,87 @@
+name: Build
+# Builds LCBackup.dylib, runs the macOS core tests, and publishes every code change on main as
+# the latest release.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    # Intel runner: GitHub's arm64 macOS pool is often slow to pick jobs up. The dylib is
+    # cross-compiled for arm64 iPhones either way, and the tests use macOS's AppleArchive.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: tag
+        run: |
+          time=$(git log -1 --format=%ct)
+          tag="lcbackup-$(date -u -r "$time" +%Y%m%d-%H%M)-$(git rev-parse --short=7 HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Core tests (macOS)
+        run: make test
+      - name: Build LCBackup.dylib
+        env:
+          VERSION: ${{ steps.tag.outputs.tag }}
+        run: make VERSION="$VERSION"
+      - name: Verify dylib
+        run: |
+          set -euo pipefail
+          lipo -archs build/LCBackup.dylib | grep -qx arm64
+          otool -hv build/LCBackup.dylib | grep -q DYLIB
+          otool -l build/LCBackup.dylib | grep -A3 LC_BUILD_VERSION | grep -q 'platform 2'
+          # The keychain helpers must call through __DATA pointers, not the GOT (see LCBKeychain.m).
+          xcrun dyld_info -fixups build/LCBackup.dylib | grep '__data' | grep -q '_SecItemCopyMatching'
+          shasum -a 256 build/LCBackup.dylib | tee build/LCBackup.dylib.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LCBackup
+          path: |
+            build/LCBackup.dylib
+            build/LCBackup.dylib.sha256
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LCBackup
+          path: artifacts
+      - name: Publish release
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          test -n "$TAG"
+          {
+            echo "Built from $GITHUB_SHA."
+            echo
+            echo "Install: LiveContainer → Tweaks tab (top level) → + → Import Tweak → LCBackup.dylib, then tap Sign."
+            echo "Open it with a three-finger long press (1 second) inside any app, or with the floating button in LiveContainer."
+            echo "Full instructions: https://github.com/$GH_REPO#readme"
+            echo
+            echo "LCBackup.dylib SHA-256: $(cut -d' ' -f1 LCBackup.dylib.sha256)"
+          } > notes.md
+          gh release create "$TAG" LCBackup.dylib --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "LCBackup $TAG" --notes-file notes.md --latest
