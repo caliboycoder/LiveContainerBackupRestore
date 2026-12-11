@@ -47,6 +47,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     BOOL _checkingUpdate;
     NSString *_updateError;
     BOOL _updateInstalled;
+    LCBActivation _updateResult;
 }
 
 - (instancetype)init {
@@ -410,10 +411,10 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         return cell;
     }
     if (_updateInstalled) {
-        cell.textLabel.text = @"Update installed";
-        cell.detailTextLabel.text = self.env.isLiveContainerUI
-                                        ? @"Close LiveContainer in the app switcher and open it again to use the new version."
-                                        : @"The new version starts the next time you open an app from LiveContainer.";
+        cell.textLabel.text = _updateResult == LCBActivationWaitingForSignature ? @"Update downloaded" : @"Update installed";
+        cell.detailTextLabel.text = _updateResult == LCBActivationWaitingForSignature
+                                        ? @"It is installed after LiveContainer signs it, the next time you open an app."
+                                        : @"Close LiveContainer in the app switcher and open it again to use the new version.";
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         return cell;
     }
@@ -430,7 +431,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
 - (void)checkForUpdates:(BOOL)userInitiated {
     if (_checkingUpdate) return;
     if (userInitiated && _updateInstalled) {
-        [self showRestartPrompt:NO];
+        [self showRestartPrompt:_updateResult];
         return;
     }
     _checkingUpdate = YES;
@@ -495,12 +496,15 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     [self present:alert completion:nil];
 }
 
-- (void)showRestartPrompt:(BOOL)signedNow {
-    NSString *text = (signedNow || self.env.isLiveContainerUI)
-                         ? @"Close LiveContainer in the app switcher and open it again to use the new version."
-                         : @"The new version starts the next time you open an app from LiveContainer, which signs it first. If LiveContainer "
-                           @"itself shows \"Failed to load tweaks\", tap Sign in the Tweaks tab and reopen LiveContainer.";
-    [self updateAlert:@"Update Installed" message:text];
+- (void)showRestartPrompt:(LCBActivation)result {
+    if (result == LCBActivationWaitingForSignature) {
+        [self updateAlert:@"Update Downloaded"
+                  message:@"LiveContainer signs the new version the next time you open an app from it, and it is installed then. "
+                          @"Until that, this version keeps working. No Sign button needed."];
+        return;
+    }
+    [self updateAlert:@"Update Installed"
+              message:@"The new version is signed and ready. Close LiveContainer in the app switcher and open it again to use it."];
 }
 
 - (void)installUpdate:(LCBRelease *)release {
@@ -516,18 +520,20 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
                                    progress:^(double fraction) {
                                      [progress updatePhase:@"Downloading" fraction:fraction detail:release.tag];
                                    }
-                                 completion:^(BOOL signedNow, NSError *error) {
+                                 completion:^(LCBActivation result, NSError *error) {
                                    dispatch_async(dispatch_get_main_queue(), ^{
                                      [progress dismissViewControllerAnimated:YES
                                                                   completion:^{
                                                                     [self setBusy:NO];
-                                                                    if (error) {
-                                                                        [self showError:[NSString stringWithFormat:@"Update failed.\n\n%@", error.localizedDescription]];
+                                                                    if (result == LCBActivationFailed) {
+                                                                        [self showError:[NSString stringWithFormat:@"Update failed. Nothing was changed.\n\n%@",
+                                                                                                                   error.localizedDescription ?: @"Unknown error"]];
                                                                         return;
                                                                     }
                                                                     self->_updateInstalled = YES;
+                                                                    self->_updateResult = result;
                                                                     [self.tableView reloadData];
-                                                                    [self showRestartPrompt:signedNow];
+                                                                    [self showRestartPrompt:result];
                                                                   }];
                                    });
                                  }];

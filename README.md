@@ -21,7 +21,7 @@ No new IPA is needed. You copy `LiveContainerBackupRestore.dylib` into LiveConta
   - Three-finger long press (1 second) anywhere.
   - A floating button inside LiveContainer.
   - A floating button inside apps (optional).
-- **One-tap updates.** The panel checks GitHub for a newer release and installs it. The download is verified against the release's SHA-256 before it replaces the installed dylib.
+- **One-tap updates.** The panel checks GitHub for a newer release and installs it. The download is verified against the release's SHA-256 and signed with LiveContainer's certificate. The installed dylib is replaced only after iOS accepts the new one, so updates never need the Sign button.
 - **Readable without LiveContainerBackupRestore.** A Mac can open a backup with Apple's `aea` and `aa` tools (see [Opening a backup on a Mac](#opening-a-backup-on-a-mac)).
 
 ## Before you need it: the cheapest fix
@@ -35,7 +35,7 @@ You need the backup when the old app was deleted, when you sign with a different
 1. **Let LiveContainer load tweaks into itself.** In LiveContainer go to **Settings**, scroll to the bottom, and tap the version text 5 times to show the developer options. Turn on **Load Tweaks to LiveContainer Itself**. Backups and restores are cleanest from LiveContainer itself, because no app is running while its data is copied or replaced. It is also the only way to restore on a fresh install that has no apps yet.
 2. **Download** `LiveContainerBackupRestore.dylib` from [Releases](https://github.com/caliboycoder/LiveContainerBackupRestore/releases/latest) to the Files app. Keep a copy in iCloud Drive next to your backups; you need it for restoring.
 3. **Import it.** In LiveContainer, open the **Tweaks** tab (top level, not inside a folder), tap **+** → **Import Tweak**, and choose `LiveContainerBackupRestore.dylib`. Files at the top level of Tweaks are global tweaks and load into every app.
-4. **Sign it.** Tap the **Sign** button (signature icon, top right of the Tweaks tab) and wait a few seconds; LiveContainer shows no "done" message. Importing changes the file (LiveContainer adds an rpath), so the downloaded signature is no longer valid, and iOS only loads the dylib after LiveContainer has signed it with your certificate.
+4. **Sign it.** Tap the **Sign** button (signature icon, top right of the Tweaks tab) and wait a few seconds; LiveContainer shows no "done" message. Importing changes the file (LiveContainer adds an rpath), so the downloaded signature is no longer valid, and iOS only loads the dylib after LiveContainer has signed it with your certificate. This is needed only once: updates from the panel are signed automatically.
 5. **Restart LiveContainer.** Close it in the app switcher and open it again. A blue floating LiveContainerBackupRestore button appears in LiveContainer's own screen.
 
 You can also open the panel inside any app you start from LiveContainer (the normal way, not in a multitask window) with a three-finger long press for 1 second.
@@ -63,7 +63,8 @@ The file is named `LiveContainer-YYYY-MM-DD-HHMM.livecontainerbackup`. Make a ne
 5. Tap it → **Restore from Backup…**, pick the `.livecontainerbackup` file (backups made before the rename end in `.lcbackup` and restore the same way), and enter the password.
 6. Check the summary and tap **Restore**. Choose **Restore Including SideStore Data** only if you want the old built-in SideStore state back. Normally the fresh SideStore setup is the one you want to keep.
 7. LiveContainer closes by itself when done. Open it again. LiveContainerBackupRestore shows a summary, and all apps are back.
-8. Open the Tweaks tab and tap **Sign** once. Restored tweaks were signed with the old certificate. Apps re-sign their own tweaks when launched, but LiveContainer itself loads global tweaks without signing them first.
+
+Restored tweaks are re-signed with the new install's certificate during the restore, so no extra Sign step is needed.
 
 If the backup came from another Apple ID, each app and tweak is re-signed the first time you open it. If an app still does not open, long-press it, open its settings and tap **Force Sign**.
 
@@ -116,7 +117,7 @@ LiveContainerBackupRestore leaves them out by default. Backups are smaller and f
 
 ## Troubleshooting
 
-- **"Failed to load tweaks … LiveContainerBackupRestore.dylib … code signature invalid".** LiveContainer has not signed the dylib yet. Open the Tweaks tab and tap **Sign** (signature icon, top right). If that icon is missing, LiveContainer has no certificate yet; import it in Settings first. Alternatively, open any app in LiveContainer once. Then close LiveContainer in the app switcher and open it again. After you replace the dylib with a new version, sign again.
+- **"Failed to load tweaks … LiveContainerBackupRestore.dylib … code signature invalid".** LiveContainer has not signed the dylib yet. Open the Tweaks tab and tap **Sign** (signature icon, top right). If that icon is missing, LiveContainer has no certificate yet; import it in Settings first. Alternatively, open any app in LiveContainer once. Then close LiveContainer in the app switcher and open it again. This only happens after a manual import; updates installed from the panel are signed automatically.
 - **Three-finger press does nothing.** Check that `LiveContainerBackupRestore.dylib` is at the top level of the Tweaks tab, is not disabled, and was signed (Sign button). Open the app normally, not in a multitask window.
 - **No floating button in LiveContainer after a fresh install.** The Tweaks tab needs a second item (create a folder). Check that "Load Tweaks to LiveContainer Itself" is on and that the dylib is signed, then fully close and reopen LiveContainer.
 - **"Only one app's logins were readable from here."** Make the backup from LiveContainer itself instead (see above).

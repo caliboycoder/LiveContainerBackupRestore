@@ -239,14 +239,20 @@ Install steps:
 1. Download over HTTPS. Redirects are followed only within github.com / *.githubusercontent.com,
    and the size is capped.
 2. Verify size, SHA-256 and that the file is a thin arm64 `MH_DYLIB`.
-3. Stage it as `.LiveContainerBackupRestore-update.disabled` next to the installed dylib. TweakLoader never loads
-   that name, and `signTweaks` never signs it.
-4. In the LiveContainer UI process, sign the staged file with `+[LCUtils signFilesWithURLs:completionHandler:]`
-   (LiveContainer's own signer and certificate).
-5. `rename()` it over the `dladdr` path.
+3. Save it next to the installed dylib as `LiveContainerBackupRestore-update.dylib.disabled`.
+   TweakLoader never loads `.disabled` files, but LiveContainer's `signTweaks` does sign them,
+   because it strips `.disabled` before checking for `.dylib`.
+4. Activate it (`LCBSigning`, `+[LCBUpdater activatePendingUpdateInEnvironment:]`):
+   - In the LiveContainer UI process, sign it with `+[LCUtils signFilesWithURLs:completionHandler:]`.
+   - Check it with the same kernel test LiveContainer uses (`F_ADDFILESIGS_RETURN` + `F_CHECK_LV`).
+   - Only if the kernel accepts it, `rename()` it over the `dladdr` path.
+5. Inside a guest app the signer is not loaded, so the file waits. LiveContainer signs it before
+   the next app launch. Every load of the old (still valid) dylib retries activation, so
+   "code signature invalid" never happens after an update.
 
-Inside a guest app LiveContainer's signer is not loaded. LiveContainer signs the new file before
-the next app launch (`signTweaks` for the global folder).
+A first install cannot be automated by the dylib: iOS refuses to run any of its code until
+LiveContainer has signed it (Sign button, or opening any app). Restores sign every unloadable
+tweak in the staged Tweaks folders before the swap when the signer is available.
 
 ### 4.8 Names
 

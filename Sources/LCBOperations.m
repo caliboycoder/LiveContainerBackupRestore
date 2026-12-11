@@ -4,6 +4,7 @@
 #import "LCBDefaults.h"
 #import "LCBKeychain.h"
 #import "LCBRestoreEngine.h"
+#import "LCBSigning.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -319,6 +320,22 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
     NSError *preserveError = nil;
     if (![LCBRestoreEngine preserveDylib:env.dylibPath documentsPath:env.documentsPath appGroupLiveContainer:env.appGroupLiveContainerPath staging:staging error:&preserveError]) {
         LCBLog(@"restore: could not keep the LiveContainerBackupRestore dylib: %@", preserveError.localizedDescription);
+    }
+
+    // Restored tweaks are signed with the certificate of the install that made the backup. Sign
+    // them now with this LiveContainer's certificate, so LiveContainer can load them right away.
+    if ([LCBSigning canSign]) {
+        NSMutableArray<NSString *> *unsigned_ = [NSMutableArray array];
+        for (NSString *folder in @[ @"Documents/Tweaks", @"LiveContainer/Tweaks" ]) {
+            [unsigned_ addObjectsFromArray:[LCBSigning unloadableTweaksInFolder:[staging stringByAppendingPathComponent:folder]]];
+        }
+        if (unsigned_.count > 0) {
+            LCBReportPhase(progress, @"Signing tweaks", -1, [NSString stringWithFormat:@"%lu tweaks", (unsigned long)unsigned_.count]);
+            NSError *signError = nil;
+            if (![LCBSigning signFiles:unsigned_ error:&signError]) {
+                LCBLog(@"restore: signing restored tweaks failed: %@", signError.localizedDescription);
+            }
+        }
     }
 
     NSMutableArray<NSString *> *warnings = [NSMutableArray array];

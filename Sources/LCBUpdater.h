@@ -12,6 +12,16 @@ NS_ASSUME_NONNULL_BEGIN
 /// "owner/name" of the GitHub repository releases come from.
 FOUNDATION_EXPORT NSString *const LCBRepository;
 
+typedef NS_ENUM(NSInteger, LCBActivation) {
+    /// No update waiting.
+    LCBActivationNone = 0,
+    /// The new dylib is signed and in place; it runs after LiveContainer restarts.
+    LCBActivationInstalled = 1,
+    /// Downloaded; it is put in place after LiveContainer signs it (next app launch).
+    LCBActivationWaitingForSignature = 2,
+    LCBActivationFailed = 3,
+};
+
 @interface LCBRelease : NSObject
 @property(nonatomic, copy) NSString *tag;
 @property(nonatomic, copy) NSString *commit;
@@ -48,13 +58,17 @@ FOUNDATION_EXPORT NSString *const LCBRepository;
 /// Path of the loaded dylib if it is a loose file in a writable folder, else nil.
 + (nullable NSString *)replaceablePathInEnvironment:(LCBEnvironment *)environment;
 
-/// Downloads, verifies and installs `release` over the running dylib. `signedNow` is YES when
-/// LiveContainer's signer was available and signed the new file. Completion runs on a
-/// background queue.
+/// Downloads and verifies `release`, signs it with LiveContainer's certificate when possible, and
+/// replaces the running dylib only once the kernel accepts the new file. Inside a guest app the
+/// new file waits (LCBActivationWaitingForSignature) until LiveContainer has signed it; call
+/// activatePendingUpdateInEnvironment: on every load to finish. Completion runs on a background queue.
 + (void)installRelease:(LCBRelease *)release
            environment:(LCBEnvironment *)environment
               progress:(nullable void (^)(double fraction))progress
-            completion:(void (^)(BOOL signedNow, NSError *_Nullable error))completion;
+            completion:(void (^)(LCBActivation result, NSError *_Nullable error))completion;
+
+/// Puts a waiting update in place if it is signed (signing it first when possible).
++ (LCBActivation)activatePendingUpdateInEnvironment:(LCBEnvironment *)environment;
 
 @end
 

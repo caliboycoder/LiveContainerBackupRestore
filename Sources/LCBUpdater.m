@@ -1,5 +1,6 @@
 #import "LCBUpdater.h"
 #import "LCBCommon.h"
+#import "LCBSigning.h"
 
 #import <CommonCrypto/CommonDigest.h>
 #include <mach-o/fat.h>
@@ -18,12 +19,9 @@ NSString *const LCBRepository = @"caliboycoder/LiveContainerBackupRestore";
 
 static const int64_t LCBMaxMetaBytes = 64 * 1024;
 static const int64_t LCBMaxDylibBytes = 64 * 1024 * 1024;
-static NSString *const LCBStagingName = @".LiveContainerBackupRestore-update.disabled";
+static NSString *const LCBPendingName = @"LiveContainerBackupRestore-update.dylib.disabled";
 
 // LiveContainer's signer (LiveContainerSwiftUI/Utilities/LCUtils.m), present in the UI process.
-@interface NSObject (LCBLCUtils)
-+ (NSProgress *)signFilesWithURLs:(NSArray<NSURL *> *)urls completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
-@end
 
 static NSError *LCBUpdateError(NSString *message) {
     return LCBMakeError(LCBErrorGeneric, @"%@", message);
@@ -286,89 +284,98 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
     return path;
 }
 
-/// Signs `path` with LiveContainer's certificate if its signer is loaded (LiveContainer UI).
-+ (BOOL)signWithLiveContainer:(NSString *)path error:(NSError **)error {
-    Class utils = NSClassFromString(@"LCUtils");
-    if (![utils respondsToSelector:@selector(signFilesWithURLs:completionHandler:)]) {
-        return NO;
++ (NSString *)pendingPathForTarget:(NSString *)target {
+    return [target.stringByDeletingLastPathComponent stringByAppendingPathComponent:LCBPendingName];
+}
+
++ (LCBActivation)activatePendingAt:(NSString *)pending target:(NSString *)target error:(NSError **)error {
+    NSError *signError = nil;
+    if ([LCBSigning canSign]) {
+        if (![LCBSigning makeLoadable:pending error:&signError]) {
+            if (error) *error = signError;
+            return LCBActivationFailed;
+        }
+    } else if (![LCBSigning isLoadable:pending message:nil]) {
+        // Inside a guest app LiveContainer's signer is not loaded. LiveContainer signs this file
+        // (a ".dylib.disabled" name) before it launches the next app; it is activated then.
+        return LCBActivationWaitingForSignature;
     }
-    dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    __block BOOL ok = NO;
-    __block NSError *signError = nil;
-    NSProgress *progress = [utils signFilesWithURLs:@[ [NSURL fileURLWithPath:path] ]
-                                  completionHandler:^(BOOL success, NSError *err) {
-                                    ok = success;
-                                    signError = err;
-                                    dispatch_semaphore_signal(done);
-                                  }];
-    (void)progress;
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC)) != 0) {
-        if (error) *error = LCBUpdateError(@"Signing the update timed out.");
-        return NO;
+    if (!LCBIsArm64Dylib(pending)) {
+        [NSFileManager.defaultManager removeItemAtPath:pending error:nil];
+        if (error) *error = LCBUpdateError(@"The downloaded update is not a valid dylib. Nothing was changed.");
+        return LCBActivationFailed;
     }
-    if (!ok && error) *error = signError ?: LCBUpdateError(@"Signing the update failed.");
-    return ok;
+    if (rename(pending.fileSystemRepresentation, target.fileSystemRepresentation) != 0) {
+        if (error) *error = LCBUpdateError(@"Could not replace the installed dylib. Nothing was changed.");
+        return LCBActivationFailed;
+    }
+    LCBLog(@"update: activated the new dylib (%@)", target.lastPathComponent);
+    return LCBActivationInstalled;
+}
+
++ (LCBActivation)activatePendingUpdateInEnvironment:(LCBEnvironment *)environment {
+    NSString *target = [self replaceablePathInEnvironment:environment];
+    if (!target) return LCBActivationNone;
+    NSString *pending = [self pendingPathForTarget:target];
+    if (![NSFileManager.defaultManager fileExistsAtPath:pending]) return LCBActivationNone;
+    NSError *error = nil;
+    LCBActivation result = [self activatePendingAt:pending target:target error:&error];
+    if (result == LCBActivationFailed) {
+        LCBLog(@"update: pending update not activated: %@", error.localizedDescription);
+    }
+    return result;
 }
 
 + (void)installRelease:(LCBRelease *)release
            environment:(LCBEnvironment *)environment
               progress:(void (^)(double))progress
-            completion:(void (^)(BOOL, NSError *))completion {
+            completion:(void (^)(LCBActivation, NSError *))completion {
     NSString *target = [self replaceablePathInEnvironment:environment];
     if (!target) {
-        completion(NO, LCBUpdateError(@"This copy cannot update itself. Download the new LiveContainerBackupRestore.dylib from the release page."));
+        completion(LCBActivationFailed, LCBUpdateError(@"This copy cannot update itself. Download the new dylib from the release page."));
         return;
     }
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/releases/download/%@/%@", LCBRepository, release.tag, release.fileName]];
     LCBDownload *download = [LCBDownload new];
     download.limit = release.sizeBytes;
     download.progress = progress;
-    BOOL inLiveContainerUI = environment.isLiveContainerUI;
     download.finish = ^(LCBDownload *finished, NSError *error) {
       NSFileManager *fm = NSFileManager.defaultManager;
       NSString *file = finished.savedPath;
       if (error) {
           if (file) [fm removeItemAtPath:file error:nil];
-          completion(NO, error);
+          completion(LCBActivationFailed, error);
           return;
       }
       int64_t size = 0;
       NSString *digest = LCBSHA256OfFile(file, &size);
       if (size != release.sizeBytes || ![digest isEqualToString:release.sha256] || !LCBIsArm64Dylib(file)) {
           [fm removeItemAtPath:file error:nil];
-          completion(NO, LCBUpdateError(@"The download did not match the release. Nothing was changed."));
+          completion(LCBActivationFailed, LCBUpdateError(@"The download did not match the release. Nothing was changed."));
           return;
       }
-      // Stage next to the target and rename over it in one step. The name ends in .disabled,
-      // so a leftover staging file is never loaded or signed as a tweak.
-      NSString *staging = [target.stringByDeletingLastPathComponent stringByAppendingPathComponent:LCBStagingName];
-      [fm removeItemAtPath:staging error:nil];
+      // The new file waits next to the installed one under a ".dylib.disabled" name: TweakLoader
+      // never loads it, but LiveContainer's signTweaks does sign it. The installed dylib is only
+      // replaced once the new one is signed and the kernel accepts it, so a broken
+      // "code signature invalid" state never happens.
+      NSString *pending = [self pendingPathForTarget:target];
+      [fm removeItemAtPath:pending error:nil];
       NSError *copyError = nil;
-      BOOL copied = [fm copyItemAtPath:file toPath:staging error:&copyError];
+      BOOL copied = [fm copyItemAtPath:file toPath:pending error:&copyError];
       [fm removeItemAtPath:file error:nil];
-      if (!copied) {
-          completion(NO, copyError ?: LCBUpdateError(@"The update could not be saved."));
+      NSString *check = copied ? LCBSHA256OfFile(pending, &size) : nil;
+      if (!copied || size != release.sizeBytes || ![check isEqualToString:release.sha256]) {
+          [fm removeItemAtPath:pending error:nil];
+          completion(LCBActivationFailed, copyError ?: LCBUpdateError(@"The update could not be saved. Nothing was changed."));
           return;
       }
-      NSString *check = LCBSHA256OfFile(staging, &size);
-      if (size != release.sizeBytes || ![check isEqualToString:release.sha256]) {
-          [fm removeItemAtPath:staging error:nil];
-          completion(NO, LCBUpdateError(@"The saved update is damaged. Nothing was changed."));
-          return;
+      NSError *activationError = nil;
+      LCBActivation result = [self activatePendingAt:pending target:target error:&activationError];
+      if (result == LCBActivationFailed) {
+          [fm removeItemAtPath:pending error:nil];
       }
-      BOOL signedNow = NO;
-      if (inLiveContainerUI) {
-          NSError *signError = nil;
-          signedNow = [self signWithLiveContainer:staging error:&signError];
-          if (!signedNow && signError) LCBLog(@"update: signing failed: %@", signError.localizedDescription);
-      }
-      if (rename(staging.fileSystemRepresentation, target.fileSystemRepresentation) != 0) {
-          [fm removeItemAtPath:staging error:nil];
-          completion(NO, LCBUpdateError(@"Could not replace the installed dylib. Nothing was changed."));
-          return;
-      }
-      LCBLog(@"update: installed %@ over %@ (signed now: %d)", release.tag, target.lastPathComponent, signedNow);
-      completion(signedNow, nil);
+      LCBLog(@"update: %@ -> %ld", release.tag, (long)result);
+      completion(result, activationError);
     };
     [[LCBSession(download) downloadTaskWithURL:url] resume];
 }

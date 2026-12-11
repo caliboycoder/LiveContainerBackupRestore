@@ -8,7 +8,7 @@ OUT=${TMPDIR:-/tmp}/livecontainerbackuprestore-test-build
 WORK=${TMPDIR:-/tmp}/livecontainerbackuprestore-tests
 mkdir -p "$OUT"
 
-CORE=(Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBScanner.m Sources/LCBArchive.m
+CORE=(Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBSigning.m Sources/LCBScanner.m Sources/LCBArchive.m
       Sources/LCBKeychain.m Sources/LCBDefaults.m Sources/LCBRestoreEngine.m Sources/LCBOperations.m
       Sources/LCBSettings.m)
 
@@ -21,7 +21,7 @@ clang -fobjc-arc -fmodules -Wall -Wextra -Wno-unused-parameter -Werror -g -fsani
 # Updater: release-meta.json validation (set LCB_TEST_ONLINE=1 to also install the latest release
 # from GitHub into a temporary folder). Built as a very old build so every release is newer.
 clang -fobjc-arc -fmodules -Wall -Wextra -Wno-unused-parameter -Werror -g -fsanitize=address,undefined \
-  -DLCB_VERSION='"test"' -DLCB_COMMIT_TIME=1 -ISources Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBUpdater.m \
+  -DLCB_VERSION='"test"' -DLCB_COMMIT_TIME=1 -ISources Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBSigning.m Sources/LCBUpdater.m \
   tests/test_updater.m -framework Foundation -o "$OUT/test_updater"
 "$OUT/test_updater" "$WORK-updater"
 

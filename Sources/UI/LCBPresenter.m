@@ -1,6 +1,7 @@
 #import "LCBPresenter.h"
 #import "../LCBCommon.h"
 #import "../LCBOperations.h"
+#import "../LCBUpdater.h"
 #import "LCBPanelViewController.h"
 
 #import <objc/runtime.h>
@@ -154,7 +155,12 @@ static UIWindowScene *LCBActiveWindowScene(void) {
     if (!environment.isLiveProcess) {
         // Undo an interrupted restore / remove leftovers, off the main thread.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-          NSArray<NSString *> *messages = [LCBOperations recoverAndCleanUpWithEnvironment:environment];
+          NSMutableArray<NSString *> *messages = [[LCBOperations recoverAndCleanUpWithEnvironment:environment] mutableCopy];
+          // An update downloaded inside an app waits until LiveContainer has signed it.
+          if ([LCBUpdater activatePendingUpdateInEnvironment:environment] == LCBActivationInstalled) {
+              [messages addObject:@"An update of LiveContainerBackupRestore is signed and installed. Close LiveContainer in the app switcher "
+                                  @"and open it again to use it."];
+          }
           if (messages.count == 0) return;
           dispatch_async(dispatch_get_main_queue(), ^{
             [self->_pendingMessages addObjectsFromArray:messages];

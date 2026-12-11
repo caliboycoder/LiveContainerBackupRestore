@@ -5,7 +5,11 @@
 
 #import "LCBCommon.h"
 #import "LCBEnvironment.h"
+#import "LCBSigning.h"
 #import "LCBUpdater.h"
+
+#import <objc/runtime.h>
+#include <stdlib.h>
 
 static int gFailures = 0, gChecks = 0;
 #define CHECK(cond, ...)                                                                                                                      \
@@ -76,16 +80,95 @@ static void TestOnline(NSString *root) {
                       progress:^(double f) {
                         lastProgress = f;
                       }
-                    completion:^(BOOL signedNow, NSError *error) {
+                    completion:^(LCBActivation result, NSError *error) {
                       installError = error;
+                      printf("install result: %ld\n", (long)result);
                       dispatch_semaphore_signal(done);
                     }];
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
     CHECK(installError == nil, @"install: %@", installError);
+    // On macOS the ad-hoc signed release counts as loadable (no library validation here), so it is
+    // installed right away; on iOS LiveContainer's signer changes its size.
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:target error:nil];
     CHECK((int64_t)attrs.fileSize == latest.sizeBytes, @"size %llu", attrs.fileSize);
     CHECK(lastProgress > 0.99, @"progress %f", lastProgress);
-    CHECK(![NSFileManager.defaultManager fileExistsAtPath:[tweaks stringByAppendingPathComponent:@".LiveContainerBackupRestore-update.disabled"]]);
+    CHECK(![NSFileManager.defaultManager fileExistsAtPath:[tweaks stringByAppendingPathComponent:@"LiveContainerBackupRestore-update.dylib.disabled"]]);
+}
+
+static int Run(NSString *command) {
+    return system(command.UTF8String);
+}
+
+static NSString *Contents(NSString *path) {
+    return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] ?: @"";
+}
+
+/// Stand-in for LiveContainer's +[LCUtils signFilesWithURLs:completionHandler:] (ad-hoc codesign).
+static NSProgress *FakeSign(id self, SEL _cmd, NSArray<NSURL *> *urls, void (^completion)(BOOL, NSError *)) {
+    BOOL ok = YES;
+    for (NSURL *url in urls) {
+        ok &= Run([NSString stringWithFormat:@"codesign -f -s - '%@' >/dev/null 2>&1", url.path]) == 0;
+    }
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      completion(ok, nil);
+    });
+    return [NSProgress progressWithTotalUnitCount:1];
+}
+
+static void TestSigningAndActivation(NSString *root) {
+    NSString *dir = [root stringByAppendingPathComponent:@"sign/Documents/Tweaks"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *src = [root stringByAppendingPathComponent:@"sign/x.c"];
+    [@"int lcb_marker_new(void) { return 2; }\n" writeToFile:src atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    NSString *built = [root stringByAppendingPathComponent:@"sign/new.dylib"];
+    CHECK(Run([NSString stringWithFormat:@"clang -arch arm64 -dynamiclib '%@' -o '%@' 2>/dev/null", src, built]) == 0);
+    NSString *unsignedCopy = [root stringByAppendingPathComponent:@"sign/unsigned.dylib"];
+    [NSFileManager.defaultManager copyItemAtPath:built toPath:unsignedCopy error:nil];
+    Run([NSString stringWithFormat:@"codesign --remove-signature '%@'", unsignedCopy]);
+    NSString *why = nil;
+    CHECK(![LCBSigning isLoadable:unsignedCopy message:&why], @"unsigned file must not be loadable");
+    CHECK(why.length > 0);
+    CHECK([LCBSigning isLoadable:built message:&why], @"ad-hoc signed file loadable on macOS: %@", why);
+    CHECK(![LCBSigning isLoadable:src message:nil], @"not Mach-O");
+
+    NSString *target = [dir stringByAppendingPathComponent:@"LiveContainerBackupRestore.dylib"];
+    NSString *pending = [dir stringByAppendingPathComponent:@"LiveContainerBackupRestore-update.dylib.disabled"];
+    [@"old" writeToFile:target atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    LCBEnvironment *env = [[LCBEnvironment alloc] initWithLCHome:[root stringByAppendingPathComponent:@"sign"] appGroupPath:nil appGroupID:nil
+                                                          teamID:nil lcBundleID:nil lcVersion:nil lcDefaults:nil lcSharedDefaults:nil dylibPath:target];
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationNone);
+
+    // Inside a guest app (no signer): an unsigned update waits, the installed dylib stays.
+    CHECK(![LCBSigning canSign]);
+    [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:pending error:nil];
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationWaitingForSignature);
+    CHECK([Contents(target) isEqualToString:@"old"], @"installed dylib untouched while waiting");
+    // LiveContainer signs it before the next app launch; the next load activates it.
+    Run([NSString stringWithFormat:@"codesign -f -s - '%@' >/dev/null 2>&1", pending]);
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationInstalled);
+    CHECK([LCBSigning isLoadable:target message:nil] && ![NSFileManager.defaultManager fileExistsAtPath:pending]);
+
+    // Inside LiveContainer itself: signed on the spot.
+    Class fake = objc_allocateClassPair(NSObject.class, "LCUtils", 0);
+    class_addMethod(object_getClass(fake), @selector(signFilesWithURLs:completionHandler:), (IMP)FakeSign, "@@:@@?");
+    objc_registerClassPair(fake);
+    CHECK([LCBSigning canSign]);
+    [@"old" writeToFile:target atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:pending error:nil];
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationInstalled);
+    CHECK([LCBSigning isLoadable:target message:nil]);
+
+    // Restored tweaks: unloadable ones are found, including inside folders and .disabled names.
+    NSString *restored = [root stringByAppendingPathComponent:@"sign/restored"];
+    [NSFileManager.defaultManager createDirectoryAtPath:[restored stringByAppendingPathComponent:@"Demo"] withIntermediateDirectories:YES attributes:nil error:nil];
+    [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:[restored stringByAppendingPathComponent:@"Demo/a.dylib"] error:nil];
+    [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:[restored stringByAppendingPathComponent:@"b.dylib.disabled"] error:nil];
+    [NSFileManager.defaultManager copyItemAtPath:built toPath:[restored stringByAppendingPathComponent:@"ok.dylib"] error:nil];
+    [@"x" writeToFile:[restored stringByAppendingPathComponent:@"notes.txt"] atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    NSArray *found = [LCBSigning unloadableTweaksInFolder:restored];
+    CHECK(found.count == 2, @"%@", found);
+    CHECK([LCBSigning signFiles:found error:nil]);
+    CHECK([LCBSigning unloadableTweaksInFolder:restored].count == 0);
 }
 
 int main(int argc, const char *argv[]) {
@@ -95,6 +178,7 @@ int main(int argc, const char *argv[]) {
         [NSFileManager.defaultManager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
         TestParse();
         if (getenv("LCB_TEST_ONLINE")) TestOnline(root);
+        TestSigningAndActivation(root);
         printf("updater: %d checks, %d failures\n", gChecks, gFailures);
         return gFailures == 0 ? 0 : 1;
     }
