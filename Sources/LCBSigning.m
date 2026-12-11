@@ -1,6 +1,8 @@
 #import "LCBSigning.h"
 #import "LCBCommon.h"
 
+#import <objc/message.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
@@ -10,7 +12,10 @@
 
 // LiveContainer's signer (LiveContainerSwiftUI/Utilities/LCUtils.m), present in the UI process.
 @interface NSObject (LCBSigningLCUtils)
+// LiveContainer nightly / source after Jan 2026 (codesign/CodeSigner.m)
 + (NSProgress *)signFilesWithURLs:(NSArray<NSURL *> *)urls completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+// LiveContainer 3.8.x releases (ZSign)
++ (NSProgress *)signFilesWithZSignWithURLs:(NSArray<NSURL *> *)urls completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
 + (NSData *)certificateData;
 @end
 
@@ -99,10 +104,18 @@ static off_t LCBArm64SliceOffset(const uint8_t *bytes, size_t size) {
     return ok;
 }
 
+/// The signing method this LiveContainer version has, or NULL.
++ (SEL)signSelector {
+    Class utils = NSClassFromString(@"LCUtils");
+    if ([utils respondsToSelector:@selector(signFilesWithURLs:completionHandler:)]) return @selector(signFilesWithURLs:completionHandler:);
+    if ([utils respondsToSelector:@selector(signFilesWithZSignWithURLs:completionHandler:)]) return @selector(signFilesWithZSignWithURLs:completionHandler:);
+    return NULL;
+}
+
 + (BOOL)canSign {
     Class utils = NSClassFromString(@"LCUtils");
     Class shared = NSClassFromString(@"LCSharedUtils");
-    if (![utils respondsToSelector:@selector(signFilesWithURLs:completionHandler:)]) return NO;
+    if (![self signSelector]) return NO;
     if ([utils respondsToSelector:@selector(certificateData)] && ![utils certificateData]) return NO;
     if ([shared respondsToSelector:@selector(certificatePassword)] && ![shared certificatePassword]) return NO;
     return YES;
@@ -110,30 +123,61 @@ static off_t LCBArm64SliceOffset(const uint8_t *bytes, size_t size) {
 
 + (BOOL)signFiles:(NSArray<NSString *> *)paths error:(NSError **)error {
     if (paths.count == 0) return YES;
-    if (![self canSign]) {
+    SEL selector = [self signSelector];
+    if (!selector || ![self canSign]) {
         if (error) *error = LCBMakeError(LCBErrorUnsupported, @"LiveContainer's signer is not available here.");
         return NO;
     }
-    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-    for (NSString *p in paths) [urls addObject:[NSURL fileURLWithPath:p]];
+    // Sign fresh copies and rename them over the originals. The kernel caches a file's signature
+    // per inode (the check in isLoadable registers it), so a file signed in place could keep
+    // failing; a new inode starts clean. LiveContainer's own signer does the same.
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSURL *> *copies = [NSMutableArray array];
+    NSMutableArray<NSString *> *folders = [NSMutableArray array];
+    for (NSString *path in paths) {
+        NSString *folder = [path.stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:[@".lcb-sign-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        NSString *copy = [folder stringByAppendingPathComponent:path.lastPathComponent];
+        NSError *copyError = nil;
+        if (![fm createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:&copyError] ||
+            ![fm copyItemAtPath:path toPath:copy error:&copyError]) {
+            for (NSString *f in folders) [fm removeItemAtPath:f error:nil];
+            [fm removeItemAtPath:folder error:nil];
+            if (error) *error = copyError;
+            return NO;
+        }
+        [folders addObject:folder];
+        [copies addObject:[NSURL fileURLWithPath:copy]];
+    }
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL ok = NO;
     __block NSError *signError = nil;
-    [NSClassFromString(@"LCUtils") signFilesWithURLs:urls
-                                   completionHandler:^(BOOL success, NSError *err) {
-                                     ok = success;
-                                     signError = err;
-                                     dispatch_semaphore_signal(done);
-                                   }];
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC)) != 0) {
+    NSProgress *(*send)(id, SEL, NSArray *, void (^)(BOOL, NSError *)) = (void *)objc_msgSend;
+    send(NSClassFromString(@"LCUtils"), selector, copies, ^(BOOL success, NSError *err) {
+      ok = success;
+      signError = err;
+      dispatch_semaphore_signal(done);
+    });
+    BOOL timedOut = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC)) != 0;
+    if (ok && !timedOut) {
+        for (NSUInteger k = 0; k < paths.count; k++) {
+            if (rename(copies[k].path.fileSystemRepresentation, paths[k].fileSystemRepresentation) != 0) {
+                ok = NO;
+                signError = LCBPOSIXError(errno, [NSString stringWithFormat:@"Replacing %@", paths[k].lastPathComponent]);
+                break;
+            }
+        }
+    }
+    for (NSString *f in folders) [fm removeItemAtPath:f error:nil];
+    if (timedOut) {
         if (error) *error = LCBMakeError(LCBErrorGeneric, @"Signing timed out.");
         return NO;
     }
     if (!ok) {
-        LCBLog(@"signing: failed: %@", signError.localizedDescription);
+        LCBLog(@"signing: failed with %@: %@", NSStringFromSelector(selector), signError.localizedDescription);
         if (error) *error = signError ?: LCBMakeError(LCBErrorGeneric, @"Signing failed.");
     } else {
-        LCBLog(@"signing: signed %lu files", (unsigned long)paths.count);
+        LCBLog(@"signing: signed %lu files with %@", (unsigned long)paths.count, NSStringFromSelector(selector));
     }
     return ok;
 }

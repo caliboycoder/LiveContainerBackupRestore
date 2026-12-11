@@ -296,6 +296,7 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
             return LCBActivationFailed;
         }
     } else if (![LCBSigning isLoadable:pending message:nil]) {
+        LCBLog(@"update: no signer in this process; waiting for LiveContainer to sign the update");
         // Inside a guest app LiveContainer's signer is not loaded. LiveContainer signs this file
         // (a ".dylib.disabled" name) before it launches the next app; it is activated then.
         return LCBActivationWaitingForSignature;

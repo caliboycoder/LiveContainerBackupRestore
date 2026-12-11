@@ -243,7 +243,11 @@ Install steps:
    TweakLoader never loads `.disabled` files, but LiveContainer's `signTweaks` does sign them,
    because it strips `.disabled` before checking for `.dylib`.
 4. Activate it (`LCBSigning`, `+[LCBUpdater activatePendingUpdateInEnvironment:]`):
-   - In the LiveContainer UI process, sign it with `+[LCUtils signFilesWithURLs:completionHandler:]`.
+   - In the LiveContainer UI process, sign a fresh copy (new inode) with LiveContainer's signer:
+     `+[LCUtils signFilesWithURLs:completionHandler:]` (source after Jan 2026), or
+     `+[LCUtils signFilesWithZSignWithURLs:completionHandler:]` (3.8.x releases, ZSign). The
+     user's 3.8.14 has only the ZSign one. Versions before 6aae2dd's follow-up looked only for the
+     first, so they could never sign.
    - Check it with the same kernel test LiveContainer uses (`F_ADDFILESIGS_RETURN` + `F_CHECK_LV`).
    - Only if the kernel accepts it, `rename()` it over the `dladdr` path.
 5. Inside a guest app the signer is not loaded, so the file waits. LiveContainer signs it before

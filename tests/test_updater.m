@@ -149,13 +149,24 @@ static void TestSigningAndActivation(NSString *root) {
     CHECK([LCBSigning isLoadable:target message:nil] && ![NSFileManager.defaultManager fileExistsAtPath:pending]);
 
     // Inside LiveContainer itself: signed on the spot.
+    // LiveContainer 3.8.x only has +signFilesWithZSignWithURLs:completionHandler:.
     Class fake = objc_allocateClassPair(NSObject.class, "LCUtils", 0);
-    class_addMethod(object_getClass(fake), @selector(signFilesWithURLs:completionHandler:), (IMP)FakeSign, "@@:@@?");
+    class_addMethod(object_getClass(fake), sel_registerName("signFilesWithZSignWithURLs:completionHandler:"), (IMP)FakeSign, "@@:@@?");
     objc_registerClassPair(fake);
     CHECK([LCBSigning canSign]);
     [@"old" writeToFile:target atomically:NO encoding:NSUTF8StringEncoding error:nil];
     [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:pending error:nil];
-    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationInstalled);
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationInstalled, @"ZSign-named signer");
+    CHECK([LCBSigning isLoadable:target message:nil]);
+    NSArray *leftovers = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]
+        filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH '.lcb-sign-'"]];
+    CHECK(leftovers.count == 0, @"%@", leftovers);
+
+    // Newer LiveContainer: +signFilesWithURLs:completionHandler:.
+    class_addMethod(object_getClass(fake), @selector(signFilesWithURLs:completionHandler:), (IMP)FakeSign, "@@:@@?");
+    [@"old" writeToFile:target atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    [NSFileManager.defaultManager copyItemAtPath:unsignedCopy toPath:pending error:nil];
+    CHECK([LCBUpdater activatePendingUpdateInEnvironment:env] == LCBActivationInstalled, @"newer signer");
     CHECK([LCBSigning isLoadable:target message:nil]);
 
     // Restored tweaks: unloadable ones are found, including inside folders and .disabled names.
