@@ -1,4 +1,4 @@
-# LCBackup: full backup and restore for LiveContainer, delivered as a tweak dylib
+# LiveContainerBackupRestore: full backup and restore for LiveContainer, delivered as a tweak dylib
 
 Status: implemented (v1). Sections 1-3 are the analysis; section 4 describes the shipped design.
 Source analysed: LiveContainer/LiveContainer @ 5e25b29 (Dec 5 2026), cloned to `../LiveContainer`.
@@ -23,7 +23,7 @@ How tweaks get loaded (`TweakLoader/TweakLoader.m`):
 - TweakLoader returns early when the Tweaks root holds one item or less (`[globalTweaks count] <= 1`).
   The `TweakLoader.dylib` symlink that normally makes the count 2 is only created when a guest app
   launches (`LCBootstrap.m:436`). On a fresh install with no apps the user therefore adds any
-  folder next to `LCBackup.dylib`.
+  folder next to `LiveContainerBackupRestore.dylib`.
 
 So the current install can get backup/restore by copying one dylib into the Tweaks folder.
 Nothing has to be reinstalled.
@@ -72,17 +72,17 @@ phone, or rollback.
 
 ### 4.1 Delivery
 
-One dylib, `LCBackup.dylib` (plain clang + iOS SDK, arm64, Objective-C, no third-party
+One dylib, `LiveContainerBackupRestore.dylib` (plain clang + iOS SDK, arm64, Objective-C, no third-party
 dependencies, iOS 15+). It works in three placements:
 
 | Placement | Use |
 |---|---|
-| `Documents/Tweaks/LCBackup.dylib` (global) | Current install: open any guest app, use the gesture |
+| `Documents/Tweaks/LiveContainerBackupRestore.dylib` (global) | Current install: open any guest app, use the gesture |
 | Global + "Load Tweaks to LiveContainer Itself" | Restore on a fresh LiveContainer with no apps installed yet |
 | A per-app tweak folder | Limit it to one small guest app |
 
 Triggers:
-- A three-finger long press (1 s) anywhere opens the LCBackup panel. iOS uses three-finger
+- A three-finger long press (1 s) anywhere opens the LiveContainerBackupRestore panel. iOS uses three-finger
   pinch/swipe/double-tap for text editing, not long press. The recognizer is attached to every
   window, recognizes simultaneously with the app's own gestures and does not cancel touches.
 - A floating button (draggable, position saved). It is on by default inside LiveContainer
@@ -110,7 +110,7 @@ LCBackupMeta/lc-defaults.plist    filtered item 7
 LCBackupMeta/keychain.plist       item 8 (only if chosen)
 ```
 
-- Excluded: `Data/Application/*/tmp` (symlink LC recreates at launch), `Documents/LCBackup`
+- Excluded: `Data/Application/*/tmp` (symlink LC recreates at launch), `Documents/LiveContainerBackupRestore`
   (tool work folder), `LiveContainer/containerLock.plist`, and by default the contents of every
   `.../Library/Caches` outside app bundles (option "Include caches"). The empty folder itself is
   kept. Pruning it in Apple Archive drops the folder too, so its children are excluded instead.
@@ -137,7 +137,7 @@ LCBackupMeta/keychain.plist       item 8 (only if chosen)
 5. Keychain export calls the real `SecItemCopyMatching`. Inside a guest, LiveContainer
    rebinds `SecItem*` in every image's GOT (litehook, `S_LAZY/NON_LAZY_SYMBOL_POINTERS`
    sections only, also applied to images loaded later). Its `dlsym` hook returns the
-   replacement too. LCBackup therefore calls through `volatile` function pointers stored in
+   replacement too. LiveContainerBackupRestore therefore calls through `volatile` function pointers stored in
    `__DATA,__data`, which are bound by dyld and not rebound. LiveContainer uses the same pattern
    for its own `orig_SecItem*`, and CI checks the fixup location. The export covers generic/internet
    passwords, certificates and software keys with data and attributes, and only items from
@@ -151,20 +151,20 @@ consistent.
 ### 4.4 Restore flow
 
 Recommended order on a fresh install: install LiveContainer → import the certificate from
-SideStore (JIT-less) → add `LCBackup.dylib` → restore.
+SideStore (JIT-less) → add `LiveContainerBackupRestore.dylib` → restore.
 
 1. Pick the `.lcbackup`, enter the password if encrypted, read and show the manifest.
 2. Check free space against the manifest size.
-3. Extract everything into `Documents/LCBackup/staging` (same volume as the targets). Nothing
+3. Extract everything into `Documents/LiveContainerBackupRestore/staging` (same volume as the targets). Nothing
    live is touched yet, so cancel or failure only deletes the staging folder.
 4. Swap with `rename()`, which is instant on APFS. Each target (`Documents/Applications`,
    `Documents/Data`, `Documents/Tweaks`, `Documents/SideStore`,
    `<appgroup>/LiveContainer/{Applications,Data,Tweaks}`) moves to
-   `Documents/LCBackup/previous/`, and the staged copy moves into place. Every step is written
-   to `Documents/LCBackup/journal.plist` first. If the process dies mid-swap, the next load of
+   `Documents/LiveContainerBackupRestore/previous/`, and the staged copy moves into place. Every step is written
+   to `Documents/LiveContainerBackupRestore/journal.plist` first. If the process dies mid-swap, the next load of
    the dylib finishes or rolls back from the journal. The folder is visible in the Files app
    for manual recovery.
-5. Copy the running `LCBackup.dylib` (found with `dladdr`) into the restored Tweaks folder so
+5. Copy the running `LiveContainerBackupRestore.dylib` (found with `dladdr`) into the restored Tweaks folder so
    the tool stays installed even if the backup did not contain it.
 6. Keychain (if present, before the swap): rewrite the team prefix of `agrp` to the current team
    ID, drop computed attributes, and `SecItemAdd`. On `errSecParam` retry with a per-class minimal
@@ -202,8 +202,8 @@ placement, or from a small guest app, avoids even that window.
 ### 4.6 Files
 
 ```
-LCBackup/
-  Makefile, .github/workflows/build.yml   (clang + iOS SDK, macos-15-intel, release LCBackup.dylib)
+LiveContainerBackupRestore/
+  Makefile, .github/workflows/build.yml   (clang + iOS SDK, macos-15-intel, release LiveContainerBackupRestore.dylib)
   Sources/LCBTweak.m            constructor, double-load guard
   Sources/LCBEnvironment.m      LC paths, team ID, app group, isLiveProcess via runtime lookups
   Sources/LCBScanner.m          exclusion rules, size scan, installed apps
@@ -231,7 +231,7 @@ Finally it opens the backup with Apple's `aea`/`aa` command-line tools.
 
 ### 4.7 Updates
 
-`LCBUpdater` reads `https://github.com/caliboycoder/LiveContainer-Backup-Restore/releases/latest/download/release-meta.json`
+`LCBUpdater` reads `https://github.com/caliboycoder/LiveContainerBackupRestore/releases/latest/download/release-meta.json`
 (written by `scripts/release-meta.py` in CI). A release is newer when its `commitTime` is later
 than the `LCB_COMMIT_TIME` baked in by the Makefile.
 
@@ -239,7 +239,7 @@ Install steps:
 1. Download over HTTPS. Redirects are followed only within github.com / *.githubusercontent.com,
    and the size is capped.
 2. Verify size, SHA-256 and that the file is a thin arm64 `MH_DYLIB`.
-3. Stage it as `.LCBackup-update.disabled` next to the installed dylib. TweakLoader never loads
+3. Stage it as `.LiveContainerBackupRestore-update.disabled` next to the installed dylib. TweakLoader never loads
    that name, and `signTweaks` never signs it.
 4. In the LiveContainer UI process, sign the staged file with `+[LCUtils signFilesWithURLs:completionHandler:]`
    (LiveContainer's own signer and certificate).
@@ -248,6 +248,17 @@ Install steps:
 Inside a guest app LiveContainer's signer is not loaded. LiveContainer signs the new file before
 the next app launch (`signTweaks` for the global folder).
 
+### 4.8 Names
+
+The project was first called LCBackup. Format identifiers keep that name so older backups stay
+readable: the manifest format `LCBackup`, the `LCBackupMeta/` folder and the `LCBackup-v1:`
+password prefix. Everything else uses LiveContainerBackupRestore. On load the tool renames
+`Documents/LCBackup` to `Documents/LiveContainerBackupRestore`, and an installed `LCBackup.dylib`
+to `LiveContainerBackupRestore.dylib`. A loaded dylib can be renamed, and its signature stays
+valid. Both old names are still excluded from backups, and an old-named dylib inside a restored
+Tweaks folder is removed. New backups use the `.livecontainerbackup` extension; restore accepts
+any file.
+
 ## 5. Risks and limits
 
 - I cannot run it on the phone. Each build is tested by you, starting with a backup without
@@ -255,7 +266,7 @@ the next app launch (`signTweaks` for the global folder).
 - Restore needs free space equal to the uncompressed backup. Backup to "On My iPhone" also
   needs space equal to the compressed size.
 - Guest apps run only while LiveContainer is in the foreground, so a multi-GB backup needs
-  the screen to stay on in LCBackup's panel.
+  the screen to stay on in LiveContainerBackupRestore's panel.
 - A guest app whose own server ties the login to the device or keychain ACL may still ask
   you to sign in again.
 - LiveContainer updates can rename keys or move folders. The manifest records the LC version,

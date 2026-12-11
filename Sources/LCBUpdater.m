@@ -10,12 +10,15 @@
 #ifndef LCB_COMMIT_TIME
 #define LCB_COMMIT_TIME 0
 #endif
+#ifndef LCB_COMMIT
+#define LCB_COMMIT ""
+#endif
 
 NSString *const LCBRepository = @"caliboycoder/LiveContainer-Backup-Restore";
 
 static const int64_t LCBMaxMetaBytes = 64 * 1024;
 static const int64_t LCBMaxDylibBytes = 64 * 1024 * 1024;
-static NSString *const LCBStagingName = @".LCBackup-update.disabled";
+static NSString *const LCBStagingName = @".LiveContainerBackupRestore-update.disabled";
 
 // LiveContainer's signer (LiveContainerSwiftUI/Utilities/LCUtils.m), present in the UI process.
 @interface NSObject (LCBLCUtils)
@@ -185,7 +188,7 @@ static BOOL LCBIsArm64Dylib(NSString *path) {
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
     if (![response isKindOfClass:NSHTTPURLResponse.class] || response.statusCode != 200) return;
     // The system deletes `location` when this returns.
-    NSString *copy = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"LCBackup-update-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSString *copy = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"LiveContainerBackupRestore-update-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     if ([NSFileManager.defaultManager moveItemAtPath:location.path toPath:copy error:nil]) {
         self.savedPath = copy;
     }
@@ -228,6 +231,23 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
 
 + (int64_t)currentCommitTime {
     return LCB_COMMIT_TIME;
+}
+
++ (NSString *)versionText:(NSString *)commit time:(int64_t)time {
+    if (time <= 0) return @"Local build";
+    NSString *when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:time]
+                                                    dateStyle:NSDateFormatterMediumStyle
+                                                    timeStyle:NSDateFormatterShortStyle];
+    NSString *shortCommit = commit.length > 7 ? [commit substringToIndex:7] : commit;
+    return shortCommit.length ? [NSString stringWithFormat:@"%@ · %@", shortCommit, when] : when;
+}
+
++ (NSString *)currentVersionText {
+    return [self versionText:@LCB_COMMIT time:LCB_COMMIT_TIME];
+}
+
++ (NSString *)versionTextForRelease:(LCBRelease *)release {
+    return [self versionText:release.commit time:release.commitTime];
 }
 
 + (NSURL *)releasesPageURL {
@@ -296,7 +316,7 @@ static NSURLSession *LCBSession(LCBDownload *delegate) {
             completion:(void (^)(BOOL, NSError *))completion {
     NSString *target = [self replaceablePathInEnvironment:environment];
     if (!target) {
-        completion(NO, LCBUpdateError(@"This copy cannot update itself. Download the new LCBackup.dylib from the release page."));
+        completion(NO, LCBUpdateError(@"This copy cannot update itself. Download the new LiveContainerBackupRestore.dylib from the release page."));
         return;
     }
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/releases/download/%@/%@", LCBRepository, release.tag, release.fileName]];

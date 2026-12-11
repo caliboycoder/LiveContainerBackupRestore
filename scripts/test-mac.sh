@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds the Foundation-only core for macOS and runs tests/test_core.m, then checks that Apple's
-# own `aea` and `aa` tools can open a backup (so backups stay readable without LCBackup).
+# own `aea` and `aa` tools can open a backup (so backups stay readable without LiveContainerBackupRestore).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT=${TMPDIR:-/tmp}/lcbackup-test-build
-WORK=${TMPDIR:-/tmp}/lcbackup-tests
+OUT=${TMPDIR:-/tmp}/livecontainerbackuprestore-test-build
+WORK=${TMPDIR:-/tmp}/livecontainerbackuprestore-tests
 mkdir -p "$OUT"
 
 CORE=(Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBScanner.m Sources/LCBArchive.m
@@ -32,7 +32,7 @@ grep -qx 'LCBackupMeta/manifest.plist' "$WORK/list.txt"
 grep -qx 'Documents/Applications/Demo.app/Demo' "$WORK/list.txt"
 grep -qx 'LiveContainer/Data/Application/S1/Documents/s.txt' "$WORK/list.txt"
 grep -qx 'Documents/Data/Application/U1/Library/Caches' "$WORK/list.txt"
-if grep -q 'thumb.bin\|containerLock\|Documents/LCBackup\|U1/tmp$' "$WORK/list.txt"; then
+if grep -q 'thumb.bin\|containerLock\|Documents/LiveContainerBackupRestore\|Documents/LCBackup\|U1/tmp$' "$WORK/list.txt"; then
   echo "FAIL: excluded entries found in the archive" >&2
   exit 1
 fi

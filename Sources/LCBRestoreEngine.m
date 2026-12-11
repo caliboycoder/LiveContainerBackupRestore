@@ -67,7 +67,7 @@ static NSString *LCBRealPath(NSString *path) {
     NSMutableArray<LCBSwapStep *> *steps = [NSMutableArray array];
     NSString *stagedDocs = [staging stringByAppendingPathComponent:@"Documents"];
     for (NSString *name in [self sortedChildrenOf:stagedDocs]) {
-        if ([name isEqualToString:LCBWorkFolderName]) {
+        if ([name isEqualToString:LCBWorkFolderName] || [name isEqualToString:LCBLegacyWorkFolderName]) {
             continue;
         }
         if ([name isEqualToString:@"SideStore"] && !restoreSideStore) {
@@ -207,7 +207,7 @@ static NSString *LCBRealPath(NSString *path) {
         [NSFileManager.defaultManager removeItemAtPath:journalPath error:nil];
     } else if (error) {
         *error = LCBMakeError(LCBErrorIO, @"An interrupted restore could not be fully undone. Your previous data is in Files > "
-                                          @"LiveContainer > LCBackup > previous.");
+                                          @"LiveContainer > LiveContainerBackupRestore > previous.");
     }
     return YES;
 }
@@ -244,6 +244,12 @@ appGroupLiveContainer:(NSString *)appGroupLiveContainer
         [fm removeItemAtPath:destination error:nil];
         // Also remove a disabled copy with the same name, which would otherwise hide this one in the Tweaks list.
         [fm removeItemAtPath:[destination stringByAppendingString:@".disabled"] error:nil];
+        // A backup made before the rename may still contain the old file name next to it.
+        if (![destination.lastPathComponent isEqualToString:LCBLegacyDylibName]) {
+            NSString *legacy = [destination.stringByDeletingLastPathComponent stringByAppendingPathComponent:LCBLegacyDylibName];
+            [fm removeItemAtPath:legacy error:nil];
+            [fm removeItemAtPath:[legacy stringByAppendingString:@".disabled"] error:nil];
+        }
         return [fm copyItemAtPath:real toPath:destination error:error];
     }
     return YES;

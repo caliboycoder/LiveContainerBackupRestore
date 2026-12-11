@@ -28,10 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// LiveContainer's own settings (NSUserDefaults.lcUserDefaults) and app-group settings.
 @property(nonatomic, readonly, nullable) NSUserDefaults *lcDefaults;
 @property(nonatomic, readonly, nullable) NSUserDefaults *lcSharedDefaults;
-/// Absolute path of the loaded LCBackup dylib, if known.
+/// Absolute path of the loaded LiveContainerBackupRestore dylib, if known.
 @property(nonatomic, readonly, copy, nullable) NSString *dylibPath;
 
-/// documentsPath/LCBackup: settings, log, staging, journal.
+/// documentsPath/LiveContainerBackupRestore: settings, log, staging, journal.
 @property(nonatomic, readonly) NSString *workPath;
 /// appGroupPath/LiveContainer, or nil.
 @property(nonatomic, readonly, nullable) NSString *appGroupLiveContainerPath;

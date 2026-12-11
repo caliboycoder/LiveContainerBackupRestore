@@ -8,11 +8,15 @@
 NSString *const LCBToolVersion = @LCB_VERSION;
 NSString *const LCBFormatName = @"LCBackup";
 const NSInteger LCBFormatVersion = 1;
-NSString *const LCBWorkFolderName = @"LCBackup";
+NSString *const LCBWorkFolderName = @"LiveContainerBackupRestore";
+NSString *const LCBLegacyWorkFolderName = @"LCBackup";
+NSString *const LCBDylibName = @"LiveContainerBackupRestore.dylib";
+NSString *const LCBLegacyDylibName = @"LCBackup.dylib";
+NSString *const LCBBackupExtension = @"livecontainerbackup";
 NSString *const LCBArchiveMetaDir = @"LCBackupMeta";
 NSString *const LCBArchiveDocumentsDir = @"Documents";
 NSString *const LCBArchiveAppGroupDir = @"LiveContainer";
-NSErrorDomain const LCBErrorDomain = @"LCBackup";
+NSErrorDomain const LCBErrorDomain = @"LiveContainerBackupRestore";
 
 NSError *LCBMakeError(LCBErrorCode code, NSString *format, ...) {
     va_list args;
@@ -64,7 +68,7 @@ void LCBLog(NSString *format, ...) {
     va_start(args, format);
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
-    NSLog(@"[LCBackup] %@", message);
+    NSLog(@"[LiveContainerBackupRestore] %@", message);
     if (!gLogLock) {
         return;
     }

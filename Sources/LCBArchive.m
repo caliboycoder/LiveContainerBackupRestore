@@ -160,13 +160,13 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     AEAContext context = AEAContextCreateWithEncryptedStream(file);
     if (!context) {
         AAByteStreamClose(file);
-        if (error) *error = LCBMakeError(LCBErrorInvalidBackup, @"This file is not an LCBackup backup, or it is damaged or incomplete.");
+        if (error) *error = LCBMakeError(LCBErrorInvalidBackup, @"This file is not an LiveContainerBackupRestore backup, or it is damaged or incomplete.");
         return NULL;
     }
     if (AEAContextGetFieldUInt(context, AEA_CONTEXT_FIELD_PROFILE) != AEA_PROFILE__HKDF_SHA256_AESCTR_HMAC__SCRYPT__NONE) {
         AEAContextDestroy(context);
         AAByteStreamClose(file);
-        if (error) *error = LCBMakeError(LCBErrorInvalidBackup, @"This archive is not password protected the way LCBackup writes it.");
+        if (error) *error = LCBMakeError(LCBErrorInvalidBackup, @"This archive is not password protected the way LiveContainerBackupRestore writes it.");
         return NULL;
     }
     NSData *pw = LCBPasswordMaterial(password);
@@ -382,7 +382,7 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     AEAContextDestroy(context);
 
     if (!failure && !meta[@"manifest.plist"]) {
-        failure = LCBMakeError(LCBErrorInvalidBackup, @"The backup has no manifest. It was not made by LCBackup.");
+        failure = LCBMakeError(LCBErrorInvalidBackup, @"The backup has no manifest. It was not made by LiveContainerBackupRestore.");
     }
     if (failure) {
         if (error) *error = failure;
@@ -431,7 +431,7 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     AEAContextDestroy(context);
 
     if (!failure && job->failedEntries > 0) {
-        failure = LCBMakeError(LCBErrorIO, @"%lu files could not be unpacked. Nothing was changed. See the LCBackup log.",
+        failure = LCBMakeError(LCBErrorIO, @"%lu files could not be unpacked. Nothing was changed. See the LiveContainerBackupRestore log.",
                                (unsigned long)job->failedEntries);
     }
     if (failure) {

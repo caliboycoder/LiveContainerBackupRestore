@@ -1,5 +1,5 @@
 name: Build
-# Builds LCBackup.dylib, runs the macOS core tests, and publishes every code change on main as
+# Builds LiveContainerBackupRestore.dylib, runs the macOS core tests, and publishes every code change on main as
 # the latest release.
 on:
   push:
@@ -28,33 +28,33 @@ jobs:
         id: tag
         run: |
           time=$(git log -1 --format=%ct)
-          tag="lcbackup-$(date -u -r "$time" +%Y%m%d-%H%M)-$(git rev-parse --short=7 HEAD)"
+          tag="release-$(date -u -r "$time" +%Y%m%d-%H%M)-$(git rev-parse --short=7 HEAD)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Core tests (macOS)
         run: make test
-      - name: Build LCBackup.dylib
+      - name: Build LiveContainerBackupRestore.dylib
         env:
           VERSION: ${{ steps.tag.outputs.tag }}
         run: make VERSION="$VERSION"
       - name: Verify dylib
         run: |
           set -euo pipefail
-          lipo -archs build/LCBackup.dylib | grep -qx arm64
-          otool -hv build/LCBackup.dylib | grep -q DYLIB
-          otool -l build/LCBackup.dylib | grep -A3 LC_BUILD_VERSION | grep -q 'platform 2'
+          lipo -archs build/LiveContainerBackupRestore.dylib | grep -qx arm64
+          otool -hv build/LiveContainerBackupRestore.dylib | grep -q DYLIB
+          otool -l build/LiveContainerBackupRestore.dylib | grep -A3 LC_BUILD_VERSION | grep -q 'platform 2'
           # The keychain helpers must call through __DATA pointers, not the GOT (see LCBKeychain.m).
-          xcrun dyld_info -fixups build/LCBackup.dylib | grep '__data' | grep -q '_SecItemCopyMatching'
-          shasum -a 256 build/LCBackup.dylib | tee build/LCBackup.dylib.sha256
+          xcrun dyld_info -fixups build/LiveContainerBackupRestore.dylib | grep '__data' | grep -q '_SecItemCopyMatching'
+          shasum -a 256 build/LiveContainerBackupRestore.dylib | tee build/LiveContainerBackupRestore.dylib.sha256
       - name: Release metadata (read by the in-app updater)
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: python3 scripts/release-meta.py "$TAG" build/LCBackup.dylib build/release-meta.json
+        run: python3 scripts/release-meta.py "$TAG" build/LiveContainerBackupRestore.dylib build/release-meta.json
       - uses: actions/upload-artifact@v4
         with:
-          name: LCBackup
+          name: LiveContainerBackupRestore
           path: |
-            build/LCBackup.dylib
-            build/LCBackup.dylib.sha256
+            build/LiveContainerBackupRestore.dylib
+            build/LiveContainerBackupRestore.dylib.sha256
             build/release-meta.json
           if-no-files-found: error
   publish:
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: LCBackup
+          name: LiveContainerBackupRestore
           path: artifacts
       - name: Publish release
         working-directory: artifacts
@@ -82,12 +82,12 @@ jobs:
           {
             echo "Built from $GITHUB_SHA."
             echo
-            echo "Already installed (from version 2 on): LCBackup panel → Updates → Install Update."
-            echo "New install: LiveContainer → Tweaks tab (top level) → + → Import Tweak → LCBackup.dylib, then tap Sign."
+            echo "Already installed: open the panel → Updates → Check for Updates → Update."
+            echo "New install: LiveContainer → Tweaks tab (top level) → + → Import Tweak → LiveContainerBackupRestore.dylib, then tap Sign."
             echo "Open it with a three-finger long press (1 second) inside any app, or with the floating button in LiveContainer."
             echo "Full instructions: https://github.com/$GH_REPO#readme"
             echo
-            echo "LCBackup.dylib SHA-256: $(cut -d' ' -f1 LCBackup.dylib.sha256)"
+            echo "LiveContainerBackupRestore.dylib SHA-256: $(cut -d' ' -f1 LiveContainerBackupRestore.dylib.sha256)"
           } > notes.md
-          gh release create "$TAG" LCBackup.dylib release-meta.json --repo "$GH_REPO" --target "$GITHUB_SHA" \
-            --title "LCBackup $TAG" --notes-file notes.md --latest
+          gh release create "$TAG" LiveContainerBackupRestore.dylib release-meta.json --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "LiveContainerBackupRestore $TAG" --notes-file notes.md --latest

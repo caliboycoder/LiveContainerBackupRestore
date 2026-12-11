@@ -1,4 +1,4 @@
-// LCBackup: full backup and restore for LiveContainer.
+// LiveContainerBackupRestore: full backup and restore for LiveContainer.
 // Shared definitions used by every module (Foundation only, so the core builds on macOS for tests).
 
 #import <Foundation/Foundation.h>
@@ -13,11 +13,20 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const LCBToolVersion;
 
 /// Format identifier and version stored in every manifest.
+/// Kept as "LCBackup" (with LCBackupMeta and the "LCBackup-v1:" password prefix) so backups made
+/// before the rename stay readable.
 FOUNDATION_EXPORT NSString *const LCBFormatName;
 FOUNDATION_EXPORT const NSInteger LCBFormatVersion;
 
 /// Name of the work folder inside LiveContainer's Documents. It is never backed up or replaced.
 FOUNDATION_EXPORT NSString *const LCBWorkFolderName;
+/// Work folder name used before the project was renamed ("LCBackup"); migrated on load.
+FOUNDATION_EXPORT NSString *const LCBLegacyWorkFolderName;
+/// File name of the dylib, and the name used before the rename.
+FOUNDATION_EXPORT NSString *const LCBDylibName;
+FOUNDATION_EXPORT NSString *const LCBLegacyDylibName;
+/// Extension of new backup files. Older backups used "lcbackup"; any file can be restored.
+FOUNDATION_EXPORT NSString *const LCBBackupExtension;
 
 /// Top-level names inside a backup archive.
 FOUNDATION_EXPORT NSString *const LCBArchiveMetaDir;      // "LCBackupMeta"

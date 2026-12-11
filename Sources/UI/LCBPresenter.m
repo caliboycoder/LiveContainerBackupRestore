@@ -80,7 +80,7 @@ static UIWindowScene *LCBActiveWindowScene(void) {
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightBold];
     UIImage *icon = [UIImage systemImageNamed:@"clock.arrow.circlepath" withConfiguration:config];
     [button setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
-    button.accessibilityLabel = @"LCBackup: back up or restore LiveContainer";
+    button.accessibilityLabel = @"LiveContainerBackupRestore: back up or restore LiveContainer";
     [button addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
     [root addSubview:button];
 
@@ -179,7 +179,7 @@ static UIWindowScene *LCBActiveWindowScene(void) {
     }
     NSString *message = _pendingMessages.firstObject;
     [_pendingMessages removeObjectAtIndex:0];
-    [self showAlertWithTitle:@"LCBackup" message:message];
+    [self showAlertWithTitle:@"LiveContainerBackupRestore" message:message];
 }
 
 #pragma mark Gesture

@@ -1,4 +1,4 @@
-// LCBackup's own preferences, stored in Documents/LCBackup/settings.plist (never inside a backup).
+// LiveContainerBackupRestore's own preferences, stored in Documents/LiveContainerBackupRestore/settings.plist (never inside a backup).
 
 #import <Foundation/Foundation.h>
 

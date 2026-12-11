@@ -12,7 +12,7 @@ typedef void (^LCBPhaseProgress)(NSString *phase, double fraction, NSString *_Nu
 typedef BOOL (^LCBCancelCheck)(void);
 
 @interface LCBBackupRequest : NSObject
-/// Full path of the .lcbackup file to create (it must not exist).
+/// Full path of the backup file to create (it must not exist).
 @property(nonatomic, copy) NSString *destinationPath;
 @property(nonatomic, copy) NSString *password;
 @property(nonatomic) BOOL includeCaches;
@@ -57,7 +57,7 @@ typedef BOOL (^LCBCancelCheck)(void);
 
 @interface LCBOperations : NSObject
 
-/// "LiveContainer-2026-12-11-2130.lcbackup" in `directory`, with "-2", "-3"... if taken.
+/// "LiveContainer-2026-12-11-2130.livecontainerbackup" in `directory`, with "-2", "-3"... if taken.
 + (NSString *)uniqueBackupPathInDirectory:(NSString *)directory;
 
 /// Folder trees that make up a backup of `env`.
@@ -89,6 +89,10 @@ typedef BOOL (^LCBCancelCheck)(void);
                                             cancelled:(nullable LCBCancelCheck)cancelled
                                            beforeSwap:(nullable void (^)(void))beforeSwap
                                                 error:(NSError **)error;
+
+/// Renames Documents/LCBackup (the work folder before the project rename) to the current name.
+/// Call before reading settings.
++ (void)migrateLegacyWorkFolderInEnvironment:(LCBEnvironment *)env;
 
 /// Run once per launch: undoes an interrupted restore, deletes leftovers of a finished one, and
 /// returns messages to show (restore summary, rollback notice).

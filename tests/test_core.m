@@ -65,8 +65,9 @@ static mode_t Mode(NSString *path) {
 
 static void TestDecisions(void) {
     CHECK(LCBDecisionForPath(@"Documents", NO) == LCBPathInclude);
-    CHECK(LCBDecisionForPath(@"Documents/LCBackup", NO) == LCBPathExclude);
-    CHECK(LCBDecisionForPath(@"Documents/LCBackup/staging/x", NO) == LCBPathExclude);
+    CHECK(LCBDecisionForPath(@"Documents/LiveContainerBackupRestore", NO) == LCBPathExclude);
+    CHECK(LCBDecisionForPath(@"Documents/LiveContainerBackupRestore/staging/x", NO) == LCBPathExclude);
+    CHECK(LCBDecisionForPath(@"Documents/LCBackup/settings.plist", NO) == LCBPathExclude, @"legacy work folder");
     CHECK(LCBDecisionForPath(@"LiveContainer/containerLock.plist", NO) == LCBPathExclude);
     CHECK(LCBDecisionForPath(@"Documents/containerLock.plist", NO) == LCBPathInclude);
     CHECK(LCBDecisionForPath(@"Documents/Data/Application/U1/tmp", NO) == LCBPathExclude);
@@ -182,7 +183,8 @@ static void BuildSource(void) {
     Write([tweaks stringByAppendingPathComponent:@"LCBackup.dylib"], @"OLD");
     Write([tweaks stringByAppendingPathComponent:@"Demo/x.dylib"], @"tweak");
     Write([docs stringByAppendingPathComponent:@"SideStore/state.txt"], @"old sidestore");
-    Write([docs stringByAppendingPathComponent:@"LCBackup/settings.plist"], @"never backed up");
+    Write([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/settings.plist"], @"never backed up");
+    Write([docs stringByAppendingPathComponent:@"LCBackup/log.txt"], @"legacy work folder, never backed up");
 
     WritePlist([gSourceHome stringByAppendingPathComponent:@"Library/Preferences/com.kdt.livecontainer.TEAMA.plist"],
                @{@"LCCertificatePassword" : @"x", @"LCMultitaskMode" : @1, @"LCAppSortType" : @2, @"selected" : @"x", @"darkModeIcon" : @YES});
@@ -202,9 +204,9 @@ static void BuildTarget(void) {
     gTargetGroup = [gRoot stringByAppendingPathComponent:@"dst/group"];
     NSString *docs = [gTargetHome stringByAppendingPathComponent:@"Documents"];
     WritePlist([docs stringByAppendingPathComponent:@"Applications/Other.app/Info.plist"], @{@"CFBundleIdentifier" : @"com.other"});
-    Write([docs stringByAppendingPathComponent:@"Tweaks/LCBackup.dylib"], @"NEW");
+    Write([docs stringByAppendingPathComponent:@"Tweaks/LiveContainerBackupRestore.dylib"], @"NEW");
     Write([docs stringByAppendingPathComponent:@"SideStore/new.txt"], @"fresh sidestore");
-    Write([docs stringByAppendingPathComponent:@"LCBackup/settings.plist"], @"target settings");
+    Write([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/settings.plist"], @"target settings");
     [NSFileManager.defaultManager createDirectoryAtPath:gTargetGroup withIntermediateDirectories:YES attributes:nil error:nil];
 }
 
@@ -217,7 +219,7 @@ static LCBEnvironment *SourceEnv(void) {
                                         lcVersion:@"3.6.0"
                                        lcDefaults:nil
                                  lcSharedDefaults:nil
-                                        dylibPath:[gSourceHome stringByAppendingPathComponent:@"Documents/Tweaks/LCBackup.dylib"]];
+                                        dylibPath:[gSourceHome stringByAppendingPathComponent:@"Documents/Tweaks/LiveContainerBackupRestore.dylib"]];
 }
 
 static NSUserDefaults *gPrivateDefaults, *gSharedDefaults;
@@ -231,7 +233,7 @@ static LCBEnvironment *TargetEnv(void) {
                                         lcVersion:@"3.6.0"
                                        lcDefaults:gPrivateDefaults
                                  lcSharedDefaults:gSharedDefaults
-                                        dylibPath:[gTargetHome stringByAppendingPathComponent:@"Documents/Tweaks/LCBackup.dylib"]];
+                                        dylibPath:[gTargetHome stringByAppendingPathComponent:@"Documents/Tweaks/LiveContainerBackupRestore.dylib"]];
 }
 
 #pragma mark - End to end
@@ -289,10 +291,10 @@ static void TestInspect(void) {
 }
 
 static void TestRestore(void) {
-    gPrivateDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"lcbackup.test.private"];
-    gSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"lcbackup.test.shared"];
-    [gPrivateDefaults removePersistentDomainForName:@"lcbackup.test.private"];
-    [gSharedDefaults removePersistentDomainForName:@"lcbackup.test.shared"];
+    gPrivateDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"livecontainerbackuprestore.test.private"];
+    gSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"livecontainerbackuprestore.test.shared"];
+    [gPrivateDefaults removePersistentDomainForName:@"livecontainerbackuprestore.test.private"];
+    [gSharedDefaults removePersistentDomainForName:@"livecontainerbackuprestore.test.shared"];
     BuildTarget();
     LCBEnvironment *env = TargetEnv();
     NSError *error = nil;
@@ -319,7 +321,7 @@ static void TestRestore(void) {
     CHECK([Read(demoExec) isEqualToString:@"binary"]);
     CHECK(Mode(demoExec) == 0755, @"mode %o", Mode(demoExec));
     CHECK(!Exists([docs stringByAppendingPathComponent:@"Applications/Other.app"]), @"old apps replaced");
-    CHECK(Exists([docs stringByAppendingPathComponent:@"LCBackup/previous/Documents/Applications/Other.app"]), @"old apps kept until cleanup");
+    CHECK(Exists([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/previous/Documents/Applications/Other.app"]), @"old apps kept until cleanup");
     CHECK([Read([docs stringByAppendingPathComponent:@"Data/Application/U1/Documents/notes.txt"]) isEqualToString:@"notes"]);
     CHECK([Read([docs stringByAppendingPathComponent:@"Data/Application/U2/Documents/b.txt"]) isEqualToString:@"second container"]);
     NSString *caches = [docs stringByAppendingPathComponent:@"Data/Application/U1/Library/Caches"];
@@ -329,11 +331,13 @@ static void TestRestore(void) {
     CHECK([Read([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/shared.txt"]) isEqualToString:@"group data"]);
     CHECK(!Exists([docs stringByAppendingPathComponent:@"Data/Application/U1/tmp"]), @"tmp symlink left out");
     CHECK(IsSymlink([docs stringByAppendingPathComponent:@"Tweaks/TweakLoader.dylib"]), @"symlinks stay symlinks");
-    CHECK([Read([docs stringByAppendingPathComponent:@"Tweaks/LCBackup.dylib"]) isEqualToString:@"NEW"], @"running dylib preserved");
+    CHECK([Read([docs stringByAppendingPathComponent:@"Tweaks/LiveContainerBackupRestore.dylib"]) isEqualToString:@"NEW"], @"running dylib preserved");
+    CHECK(!Exists([docs stringByAppendingPathComponent:@"Tweaks/LCBackup.dylib"]), @"old-named copy from the backup removed");
+    CHECK(!Exists([docs stringByAppendingPathComponent:@"LCBackup"]), @"legacy work folder never restored");
     CHECK([Read([docs stringByAppendingPathComponent:@"Tweaks/Demo/x.dylib"]) isEqualToString:@"tweak"]);
     CHECK([Read([docs stringByAppendingPathComponent:@"SideStore/new.txt"]) isEqualToString:@"fresh sidestore"], @"SideStore data kept");
     CHECK(!Exists([docs stringByAppendingPathComponent:@"SideStore/state.txt"]));
-    CHECK([Read([docs stringByAppendingPathComponent:@"LCBackup/settings.plist"]) isEqualToString:@"target settings"], @"work folder untouched");
+    CHECK([Read([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/settings.plist"]) isEqualToString:@"target settings"], @"work folder untouched");
     NSString *lc = [gTargetGroup stringByAppendingPathComponent:@"LiveContainer"];
     CHECK([Read([lc stringByAppendingPathComponent:@"Data/Application/S1/Documents/s.txt"]) isEqualToString:@"shared app data"]);
     CHECK(Exists([lc stringByAppendingPathComponent:@"Applications/Shared.app/Info.plist"]));
@@ -345,11 +349,11 @@ static void TestRestore(void) {
     NSArray *messages = [LCBOperations recoverAndCleanUpWithEnvironment:env];
     CHECK(messages.count == 1 && [messages.firstObject hasPrefix:@"Restore complete: 2 apps"], @"%@", messages);
     CHECK([messages.firstObject containsString:@"different Apple ID"]);
-    CHECK(!Exists([docs stringByAppendingPathComponent:@"LCBackup/previous"]) && !Exists([docs stringByAppendingPathComponent:@"LCBackup/staging"]));
+    CHECK(!Exists([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/previous"]) && !Exists([docs stringByAppendingPathComponent:@"LiveContainerBackupRestore/staging"]));
     CHECK([LCBOperations recoverAndCleanUpWithEnvironment:env].count == 0, @"summary shown once");
 
-    [gPrivateDefaults removePersistentDomainForName:@"lcbackup.test.private"];
-    [gSharedDefaults removePersistentDomainForName:@"lcbackup.test.shared"];
+    [gPrivateDefaults removePersistentDomainForName:@"livecontainerbackuprestore.test.private"];
+    [gSharedDefaults removePersistentDomainForName:@"livecontainerbackuprestore.test.shared"];
 }
 
 static void TestCrashRollback(void) {
@@ -380,8 +384,22 @@ static void TestCrashRollback(void) {
     CHECK(Exists([env.documentsPath stringByAppendingPathComponent:@"Applications/Other.app"]), @"original apps are back");
     CHECK(!Exists([env.documentsPath stringByAppendingPathComponent:@"Applications/Demo.app"]));
     CHECK([Read([env.documentsPath stringByAppendingPathComponent:@"SideStore/new.txt"]) isEqualToString:@"fresh sidestore"]);
-    CHECK([Read([env.documentsPath stringByAppendingPathComponent:@"Tweaks/LCBackup.dylib"]) isEqualToString:@"NEW"]);
+    CHECK([Read([env.documentsPath stringByAppendingPathComponent:@"Tweaks/LiveContainerBackupRestore.dylib"]) isEqualToString:@"NEW"]);
     CHECK(!Exists([env.workPath stringByAppendingPathComponent:@"staging"]) && !Exists([env.workPath stringByAppendingPathComponent:@"previous"]));
+}
+
+static void TestMigrationAndNames(void) {
+    NSString *home = [gRoot stringByAppendingPathComponent:@"migrate/home"];
+    Write([home stringByAppendingPathComponent:@"Documents/LCBackup/settings.plist"], @"old settings");
+    LCBEnvironment *env = [[LCBEnvironment alloc] initWithLCHome:home appGroupPath:nil appGroupID:nil teamID:nil lcBundleID:nil lcVersion:nil
+                                                      lcDefaults:nil lcSharedDefaults:nil dylibPath:nil];
+    [LCBOperations migrateLegacyWorkFolderInEnvironment:env];
+    CHECK([Read([env.workPath stringByAppendingPathComponent:@"settings.plist"]) isEqualToString:@"old settings"], @"work folder migrated");
+    CHECK(!Exists([home stringByAppendingPathComponent:@"Documents/LCBackup"]));
+    Write([home stringByAppendingPathComponent:@"Documents/LCBackup/x"], @"second");
+    [LCBOperations migrateLegacyWorkFolderInEnvironment:env];
+    CHECK(Exists([home stringByAppendingPathComponent:@"Documents/LCBackup/x"]), @"never overwrites an existing new folder");
+    CHECK([[LCBOperations uniqueBackupPathInDirectory:gRoot].pathExtension isEqualToString:@"livecontainerbackup"]);
 }
 
 static void TestCancel(void) {
@@ -459,7 +477,7 @@ static void TestHostileArchive(void) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        gRoot = argc > 1 ? @(argv[1]) : @"/tmp/lcbackup-tests";
+        gRoot = argc > 1 ? @(argv[1]) : @"/tmp/livecontainerbackuprestore-tests";
         [NSFileManager.defaultManager removeItemAtPath:gRoot error:nil];
         [NSFileManager.defaultManager createDirectoryAtPath:gRoot withIntermediateDirectories:YES attributes:nil error:nil];
         LCBLogSetFile([gRoot stringByAppendingPathComponent:@"test.log"]);
@@ -473,6 +491,7 @@ int main(int argc, const char *argv[]) {
         TestInspect();
         TestRestore();
         TestCrashRollback();
+        TestMigrationAndNames();
         TestCancel();
         TestHostileArchive();
 

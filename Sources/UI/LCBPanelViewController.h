@@ -1,4 +1,4 @@
-// The LCBackup panel: back up, restore, options, app list and log.
+// The LiveContainerBackupRestore panel: back up, restore, options, app list and log.
 
 #import <UIKit/UIKit.h>
 

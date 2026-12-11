@@ -5,23 +5,25 @@
 
 #import "LCBCommon.h"
 #import "LCBEnvironment.h"
+#import "LCBOperations.h"
 #import "UI/LCBPresenter.h"
 
 #include <stdlib.h>
 
-__attribute__((constructor)) static void LCBackupInit(void) {
+__attribute__((constructor)) static void LiveContainerBackupRestoreInit(void) {
     // A second copy (for example one in the global folder and one in an app's tweak folder)
     // must not install a second set of triggers.
-    if (getenv("LCBACKUP_LOADED")) {
+    if (getenv("LIVECONTAINERBACKUPRESTORE_LOADED")) {
         return;
     }
-    setenv("LCBACKUP_LOADED", "1", 1);
+    setenv("LIVECONTAINERBACKUPRESTORE_LOADED", "1", 1);
     @autoreleasepool {
         LCBEnvironment *env = [LCBEnvironment current];
+        [LCBOperations migrateLegacyWorkFolderInEnvironment:env];
         if (!env.isLiveProcess) {
             LCBLogSetFile([env.workPath stringByAppendingPathComponent:@"log.txt"]);
         }
-        LCBLog(@"LCBackup %@ loaded in %@ (LiveContainer %@, team %@, app group %@, multitask window %d)", LCBToolVersion, env.hostName,
+        LCBLog(@"LiveContainerBackupRestore %@ loaded in %@ (LiveContainer %@, team %@, app group %@, multitask window %d)", LCBToolVersion, env.hostName,
                env.lcVersion ?: @"?", env.teamID ?: @"?", env.appGroupPath ? @"yes" : @"no", env.isLiveProcess);
         [LCBPresenter.shared startWithEnvironment:env];
     }

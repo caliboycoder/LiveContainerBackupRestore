@@ -5,6 +5,8 @@
 #import "LCBKeychain.h"
 #import "LCBRestoreEngine.h"
 
+#include <errno.h>
+#include <stdio.h>
 #include <sys/sysctl.h>
 
 static NSString *const LCBManifestName = @"manifest.plist";
@@ -99,9 +101,9 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
     f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     f.dateFormat = @"yyyy-MM-dd-HHmm";
     NSString *base = [@"LiveContainer-" stringByAppendingString:[f stringFromDate:NSDate.date]];
-    NSString *path = [directory stringByAppendingPathComponent:[base stringByAppendingPathExtension:@"lcbackup"]];
+    NSString *path = [directory stringByAppendingPathComponent:[base stringByAppendingPathExtension:LCBBackupExtension]];
     for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:path]; i++) {
-        NSString *name = [[NSString stringWithFormat:@"%@-%d", base, i] stringByAppendingPathExtension:@"lcbackup"];
+        NSString *name = [[NSString stringWithFormat:@"%@-%d", base, i] stringByAppendingPathExtension:LCBBackupExtension];
         path = [directory stringByAppendingPathComponent:name];
     }
     return path;
@@ -246,7 +248,7 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
         return nil;
     }
     if ([manifest[@"formatVersion"] integerValue] > LCBFormatVersion) {
-        if (error) *error = LCBMakeError(LCBErrorUnsupported, @"This backup was made by a newer LCBackup (%@). Update LCBackup first.", manifest[@"toolVersion"]);
+        if (error) *error = LCBMakeError(LCBErrorUnsupported, @"This backup was made by a newer LiveContainerBackupRestore (%@). Update LiveContainerBackupRestore first.", manifest[@"toolVersion"]);
         return nil;
     }
     LCBBackupInfo *info = [LCBBackupInfo new];
@@ -279,7 +281,7 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
     NSString *journal = [work stringByAppendingPathComponent:@"restore-journal.plist"];
 
     if ([fm fileExistsAtPath:journal]) {
-        if (error) *error = LCBMakeError(LCBErrorGeneric, @"An earlier restore was interrupted. Restart LiveContainer so LCBackup can undo it, then try again.");
+        if (error) *error = LCBMakeError(LCBErrorGeneric, @"An earlier restore was interrupted. Restart LiveContainer so LiveContainerBackupRestore can undo it, then try again.");
         return nil;
     }
     [fm removeItemAtPath:staging error:nil];
@@ -316,7 +318,7 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
 
     NSError *preserveError = nil;
     if (![LCBRestoreEngine preserveDylib:env.dylibPath documentsPath:env.documentsPath appGroupLiveContainer:env.appGroupLiveContainerPath staging:staging error:&preserveError]) {
-        LCBLog(@"restore: could not keep the LCBackup dylib: %@", preserveError.localizedDescription);
+        LCBLog(@"restore: could not keep the LiveContainerBackupRestore dylib: %@", preserveError.localizedDescription);
     }
 
     NSMutableArray<NSString *> *warnings = [NSMutableArray array];
@@ -373,6 +375,17 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
     LCBLog(@"restore: done, %lu apps, keychain +%lu/=%lu/!%lu, %lu settings", (unsigned long)result.appCount, (unsigned long)result.keychainAdded,
            (unsigned long)result.keychainPresent, (unsigned long)result.keychainFailed, (unsigned long)result.settingsRestored);
     return result;
+}
+
++ (void)migrateLegacyWorkFolderInEnvironment:(LCBEnvironment *)env {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *legacy = [env.documentsPath stringByAppendingPathComponent:LCBLegacyWorkFolderName];
+    if (env.isLiveProcess || ![fm fileExistsAtPath:legacy] || [fm fileExistsAtPath:env.workPath]) {
+        return;
+    }
+    if (rename(legacy.fileSystemRepresentation, env.workPath.fileSystemRepresentation) != 0) {
+        NSLog(@"[LiveContainerBackupRestore] could not rename the old LCBackup folder (errno %d)", errno);
+    }
 }
 
 + (NSArray<NSString *> *)recoverAndCleanUpWithEnvironment:(LCBEnvironment *)env {

@@ -67,7 +67,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"LCBackup";
+    self.title = @"LiveContainerBackupRestore";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
     [self reloadApps];
     _latest = [LCBRelease releaseWithDictionary:self.settings.lastRelease];
@@ -136,7 +136,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     case LCBSectionApps:
         return @"Apps in this LiveContainer";
     case LCBSectionButton:
-        return @"Opening LCBackup";
+        return @"Opening LiveContainerBackupRestore";
     case LCBSectionUpdates:
         return @"Updates";
     case LCBSectionAbout:
@@ -149,7 +149,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     switch (section) {
     case LCBSectionStatus:
         if (!self.env.isLiveContainerUI && !self.env.isLiveProcess) {
-            return [NSString stringWithFormat:@"LCBackup is running inside %@. Backups work here. For restoring, the safest place is "
+            return [NSString stringWithFormat:@"LiveContainerBackupRestore is running inside %@. Backups work here. For restoring, the safest place is "
                                               @"LiveContainer itself (Settings → tap the version 5 times → \"Load Tweaks to LiveContainer Itself\").",
                                               self.env.hostName];
         }
@@ -169,7 +169,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         }
         return nil;
     case LCBSectionButton:
-        return @"A three-finger long press (1 second) anywhere also opens LCBackup.";
+        return @"A three-finger long press (1 second) anywhere also opens LiveContainerBackupRestore.";
     case LCBSectionUpdates:
         return [NSString stringWithFormat:@"Updates come from the releases of github.com/%@. The download is checked against the release's "
                                           @"SHA-256 before it replaces the installed dylib.",
@@ -286,7 +286,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
     case LCBSectionAbout: {
         UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleValue1];
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"LCBackup";
+            cell.textLabel.text = @"LiveContainerBackupRestore";
             cell.detailTextLabel.text = LCBToolVersion;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
         } else if (indexPath.row == 1) {
@@ -353,7 +353,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         return;
     }
     // Share a copy so the activity sheet never holds the live log file.
-    NSString *copy = [NSTemporaryDirectory() stringByAppendingPathComponent:@"LCBackup-log.txt"];
+    NSString *copy = [NSTemporaryDirectory() stringByAppendingPathComponent:@"LiveContainerBackupRestore-log.txt"];
     [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
     [NSFileManager.defaultManager copyItemAtPath:path toPath:copy error:nil];
     UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[ [NSURL fileURLWithPath:copy] ] applicationActivities:nil];
@@ -365,26 +365,19 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
 #pragma mark - Updates
 
 - (UITableViewCell *)updateCellForRow:(NSInteger)row {
+    UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
     if (row == 0) {
-        UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
-        cell.textLabel.text = _checkingUpdate ? @"Checking for updates…" : @"Check for Updates";
+        cell.textLabel.text = _checkingUpdate ? @"Checking for Updates…" : @"Check for Updates";
         cell.textLabel.textColor = self.view.tintColor;
-        NSString *detail = nil;
-        if (_updateError) {
-            detail = _updateError;
-        } else if (_latest && !_latest.isNewer) {
-            detail = @"LCBackup is up to date.";
-        }
-        NSDate *last = self.settings.lastUpdateCheck;
-        if (last && !_checkingUpdate) {
-            NSString *when = [NSDateFormatter localizedStringFromDate:last dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
-            detail = detail ? [NSString stringWithFormat:@"%@ Checked %@.", detail, when] : [NSString stringWithFormat:@"Checked %@.", when];
-        }
-        cell.detailTextLabel.text = detail;
+        cell.detailTextLabel.text = [@"This version: " stringByAppendingString:[LCBUpdater currentVersionText]];
         cell.userInteractionEnabled = !_busy && !_checkingUpdate;
+        if (_checkingUpdate) {
+            UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [spinner startAnimating];
+            cell.accessoryView = spinner;
+        }
         return cell;
     }
-    UITableViewCell *cell = [self cellWithStyle:UITableViewCellStyleSubtitle];
     if (_updateInstalled) {
         cell.textLabel.text = @"Update installed";
         cell.detailTextLabel.text = self.env.isLiveContainerUI
@@ -393,22 +386,24 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         return cell;
     }
-    NSDateFormatter *f = [NSDateFormatter new];
-    f.dateStyle = NSDateFormatterMediumStyle;
-    NSString *date = [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:_latest.commitTime]];
-    cell.textLabel.text = [NSString stringWithFormat:@"Install Update (%@)", date];
+    // Found by the automatic check: a row instead of an unexpected popup.
+    cell.textLabel.text = @"Update Available";
     cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     cell.textLabel.textColor = self.view.tintColor;
-    cell.detailTextLabel.text = _latest.notes.length ? _latest.notes : _latest.tag;
+    cell.detailTextLabel.text = [LCBUpdater versionTextForRelease:_latest];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     cell.userInteractionEnabled = !_busy;
     return cell;
 }
 
 - (void)checkForUpdates:(BOOL)userInitiated {
     if (_checkingUpdate) return;
+    if (userInitiated && _updateInstalled) {
+        [self showRestartPrompt:NO];
+        return;
+    }
     _checkingUpdate = YES;
-    _updateError = nil;
-    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:LCBSectionUpdates] withRowAnimation:UITableViewRowAnimationNone];
+    [self.tableView reloadData];
     [LCBUpdater fetchLatestWithCompletion:^(LCBRelease *release, NSError *error) {
       dispatch_async(dispatch_get_main_queue(), ^{
         self->_checkingUpdate = NO;
@@ -417,38 +412,68 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
             self.settings.lastRelease = release.dictionaryRepresentation;
             self.settings.lastUpdateCheck = NSDate.date;
             [self.settings save];
-        } else if (userInitiated) {
-            self->_updateError = error.localizedDescription ?: @"Could not check for updates.";
         }
         [self.tableView reloadData];
+        if (!userInitiated) return;
+        if (!release) {
+            [self updateAlert:@"Check for Updates"
+                      message:[NSString stringWithFormat:@"Could not check for updates: %@", error.localizedDescription ?: @"unknown error"]];
+        } else if (!release.isNewer) {
+            [self updateAlert:@"Up to Date"
+                      message:[NSString stringWithFormat:@"You have the latest version (%@).", [LCBUpdater currentVersionText]]];
+        } else {
+            [self offerUpdate:release];
+        }
       });
     }];
 }
 
-- (void)confirmUpdate {
-    LCBRelease *release = _latest;
-    if (!release.isNewer) return;
-    if (![LCBUpdater replaceablePathInEnvironment:self.env]) {
-        [self showError:@"This copy of LCBackup cannot replace itself. Download the new LCBackup.dylib from the release page and import it in "
-                        @"the Tweaks tab."];
-        return;
-    }
-    NSString *message = [NSString stringWithFormat:@"%@\n\n%@ · %@\n\nThe new version replaces the installed LCBackup.dylib.",
-                                                   release.notes.length ? release.notes : @"A newer LCBackup is available.", release.tag,
-                                                   LCBFormatBytes((uint64_t)release.sizeBytes)];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Update LCBackup?" message:message preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Update"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-                                              [weakSelf installUpdate:release];
-                                            }]];
+- (void)updateAlert:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self present:alert completion:nil];
 }
 
+- (void)confirmUpdate {
+    if (_latest.isNewer) [self offerUpdate:_latest];
+}
+
+- (void)offerUpdate:(LCBRelease *)release {
+    BOOL replaceable = [LCBUpdater replaceablePathInEnvironment:self.env] != nil;
+    NSMutableString *body = [NSMutableString stringWithFormat:@"New version: %@ (%@)\nThis version: %@", [LCBUpdater versionTextForRelease:release],
+                                                              LCBFormatBytes((uint64_t)release.sizeBytes), [LCBUpdater currentVersionText]];
+    if (release.notes.length) [body appendFormat:@"\n\n%@", release.notes];
+    if (!replaceable) {
+        [body appendString:@"\n\nThis copy cannot update itself. Download the new version from the release page."];
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Update Available" message:body preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    if (replaceable) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Update"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                  [weakSelf installUpdate:release];
+                                                }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Release Page"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                              [UIApplication.sharedApplication openURL:[LCBUpdater releasesPageURL] options:@{} completionHandler:nil];
+                                            }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:alert completion:nil];
+}
+
+- (void)showRestartPrompt:(BOOL)signedNow {
+    NSString *text = (signedNow || self.env.isLiveContainerUI)
+                         ? @"Close LiveContainer in the app switcher and open it again to use the new version."
+                         : @"The new version starts the next time you open an app from LiveContainer, which signs it first. If LiveContainer "
+                           @"itself shows \"Failed to load tweaks\", tap Sign in the Tweaks tab and reopen LiveContainer.";
+    [self updateAlert:@"Update Installed" message:text];
+}
+
 - (void)installUpdate:(LCBRelease *)release {
-    LCBProgressViewController *progress = [[LCBProgressViewController alloc] initWithTitle:@"Updating LCBackup"];
+    LCBProgressViewController *progress = [[LCBProgressViewController alloc] initWithTitle:@"Updating LiveContainerBackupRestore"];
     [progress setCancellable:NO];
     [progress updatePhase:@"Downloading" fraction:0 detail:release.tag];
     [self setBusy:YES];
@@ -471,16 +496,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
                                                                     }
                                                                     self->_updateInstalled = YES;
                                                                     [self.tableView reloadData];
-                                                                    NSString *text =
-                                                                        signedNow ? @"Close LiveContainer in the app switcher and open it again to use the new version."
-                                                                                  : @"The new version starts the next time you open an app from LiveContainer, "
-                                                                                    @"which signs it first. If LiveContainer itself shows \"Failed to load tweaks\", "
-                                                                                    @"tap Sign in the Tweaks tab and reopen LiveContainer.";
-                                                                    UIAlertController *done = [UIAlertController alertControllerWithTitle:@"Update Installed"
-                                                                                                                                  message:text
-                                                                                                                           preferredStyle:UIAlertControllerStyleAlert];
-                                                                    [done addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-                                                                    [self present:done completion:nil];
+                                                                    [self showRestartPrompt:signedNow];
                                                                   }];
                                    });
                                  }];
@@ -507,7 +523,7 @@ typedef NS_ENUM(NSInteger, LCBPickerMode) {
 }
 
 - (void)showError:(NSString *)message {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LCBackup" message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiveContainerBackupRestore" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self present:alert completion:nil];
 }
@@ -692,7 +708,7 @@ static void (^gAfterDestinationPicked)(NSURL *folder);
 
     LCBProgressViewController *progress = [[LCBProgressViewController alloc] initWithTitle:@"Backing Up"];
     [self setBusy:YES];
-    __block UIBackgroundTaskIdentifier task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LCBackup"
+    __block UIBackgroundTaskIdentifier task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LiveContainerBackupRestore"
                                                                                          expirationHandler:^{
                                                                                            [UIApplication.sharedApplication endBackgroundTask:task];
                                                                                            task = UIBackgroundTaskInvalid;
@@ -891,7 +907,7 @@ static void (^gAfterDestinationPicked)(NSURL *folder);
     LCBEnvironment *env = self.env;
     LCBProgressViewController *progress = [[LCBProgressViewController alloc] initWithTitle:@"Restoring"];
     [self setBusy:YES];
-    __block UIBackgroundTaskIdentifier task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LCBackup restore"
+    __block UIBackgroundTaskIdentifier task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"LiveContainerBackupRestore restore"
                                                                                          expirationHandler:^{
                                                                                            [UIApplication.sharedApplication endBackgroundTask:task];
                                                                                            task = UIBackgroundTaskInvalid;

@@ -1,4 +1,4 @@
-// Shows LCBackup on top of whatever app it is loaded into: a three-finger long press anywhere,
+// Shows LiveContainerBackupRestore on top of whatever app it is loaded into: a three-finger long press anywhere,
 // an optional floating button, and an overlay window that hosts the panel and alerts without
 // touching the app's own view controllers.
 
@@ -19,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Installs the triggers once the app's UI is up. Call once, from the dylib constructor.
 - (void)startWithEnvironment:(LCBEnvironment *)environment;
 
-/// Opens the LCBackup panel (no-op if it is already open).
+/// Opens the LiveContainerBackupRestore panel (no-op if it is already open).
 - (void)showPanel;
 
 /// Re-reads the floating-button settings and shows or hides the button.

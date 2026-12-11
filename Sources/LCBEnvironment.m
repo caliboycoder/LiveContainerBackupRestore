@@ -2,6 +2,7 @@
 #import "LCBCommon.h"
 
 #include <dlfcn.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 // Methods implemented by LiveContainer's main executable (LCBootstrap.m, LCSharedUtils.m).
@@ -99,6 +100,9 @@ static NSString *LCBDylibPath(void) {
                                              dylibPath:LCBDylibPath()];
 
     env->_isLiveProcess = [nud respondsToSelector:@selector(isLiveProcess)] ? (BOOL)[nud isLiveProcess] : NO;
+    if (!env->_isLiveProcess) {
+        env->_dylibPath = [LCBEnvironment adoptCurrentDylibName:env->_dylibPath];
+    }
     NSDictionary *guestInfo = [nud respondsToSelector:@selector(guestAppInfo)] ? [nud guestAppInfo] : nil;
     env->_isLiveContainerUI = !env->_isLiveProcess && guestInfo == nil;
     if (env->_isLiveContainerUI) {
@@ -110,6 +114,24 @@ static NSString *LCBDylibPath(void) {
         env->_hostName = name.length ? name : @"this app";
     }
     return env;
+}
+
+/// Renames an installed "LCBackup.dylib" (name before the project rename) to the current name,
+/// unless a file with that name already exists. A loaded dylib can be renamed safely, and its
+/// LiveContainer signature stays valid. Returns the path to use from now on.
++ (NSString *)adoptCurrentDylibName:(NSString *)path {
+    if (![path.lastPathComponent isEqualToString:LCBLegacyDylibName]) {
+        return path;
+    }
+    NSString *renamed = [path.stringByDeletingLastPathComponent stringByAppendingPathComponent:LCBDylibName];
+    if ([NSFileManager.defaultManager fileExistsAtPath:renamed]) {
+        return path;
+    }
+    if (rename(path.fileSystemRepresentation, renamed.fileSystemRepresentation) != 0) {
+        return path;
+    }
+    NSLog(@"[LiveContainerBackupRestore] renamed %@ to %@", LCBLegacyDylibName, LCBDylibName);
+    return renamed;
 }
 
 - (BOOL)isLiveProcess {

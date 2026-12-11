@@ -18,9 +18,9 @@ static int gFailures = 0, gChecks = 0;
     } while (0)
 
 static NSData *Meta(NSDictionary *overrides, NSDictionary *dylibOverrides) {
-    NSMutableDictionary *dylib = [@{@"fileName" : @"LCBackup.dylib", @"sizeBytes" : @1234, @"sha256" : [@"" stringByPaddingToLength:64 withString:@"a" startingAtIndex:0]} mutableCopy];
+    NSMutableDictionary *dylib = [@{@"fileName" : @"LiveContainerBackupRestore.dylib", @"sizeBytes" : @1234, @"sha256" : [@"" stringByPaddingToLength:64 withString:@"a" startingAtIndex:0]} mutableCopy];
     [dylib addEntriesFromDictionary:dylibOverrides];
-    NSMutableDictionary *meta = [@{@"schema" : @1, @"releaseTag" : @"lcbackup-20270101-0000-abcdef0", @"commit" : @"abcdef0123", @"commitTime" : @1800000000,
+    NSMutableDictionary *meta = [@{@"schema" : @1, @"releaseTag" : @"release-20270101-0000-abcdef0", @"commit" : @"abcdef0123", @"commitTime" : @1800000000,
                                   @"notes" : @"Fix things", @"assets" : @{@"dylib" : dylib}} mutableCopy];
     [meta addEntriesFromDictionary:overrides];
     for (NSString *key in overrides) {
@@ -65,7 +65,7 @@ static void TestOnline(NSString *root) {
     NSString *home = [root stringByAppendingPathComponent:@"home"];
     NSString *tweaks = [home stringByAppendingPathComponent:@"Documents/Tweaks"];
     [NSFileManager.defaultManager createDirectoryAtPath:tweaks withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *target = [tweaks stringByAppendingPathComponent:@"LCBackup.dylib"];
+    NSString *target = [tweaks stringByAppendingPathComponent:@"LiveContainerBackupRestore.dylib"];
     [@"old" writeToFile:target atomically:NO encoding:NSUTF8StringEncoding error:nil];
     LCBEnvironment *env = [[LCBEnvironment alloc] initWithLCHome:home appGroupPath:nil appGroupID:nil teamID:nil lcBundleID:nil lcVersion:nil
                                                       lcDefaults:nil lcSharedDefaults:nil dylibPath:target];
@@ -85,12 +85,12 @@ static void TestOnline(NSString *root) {
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:target error:nil];
     CHECK((int64_t)attrs.fileSize == latest.sizeBytes, @"size %llu", attrs.fileSize);
     CHECK(lastProgress > 0.99, @"progress %f", lastProgress);
-    CHECK(![NSFileManager.defaultManager fileExistsAtPath:[tweaks stringByAppendingPathComponent:@".LCBackup-update.disabled"]]);
+    CHECK(![NSFileManager.defaultManager fileExistsAtPath:[tweaks stringByAppendingPathComponent:@".LiveContainerBackupRestore-update.disabled"]]);
 }
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        NSString *root = argc > 1 ? @(argv[1]) : @"/tmp/lcbackup-updater-tests";
+        NSString *root = argc > 1 ? @(argv[1]) : @"/tmp/livecontainerbackuprestore-updater-tests";
         [NSFileManager.defaultManager removeItemAtPath:root error:nil];
         [NSFileManager.defaultManager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
         TestParse();

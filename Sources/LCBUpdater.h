@@ -31,6 +31,12 @@ FOUNDATION_EXPORT NSString *const LCBRepository;
 /// Commit time baked into this build (0 for local builds without git).
 + (int64_t)currentCommitTime;
 
+/// "d79ffeb · Dec 11, 2026 at 18:51" for this build, or "Local build".
++ (NSString *)currentVersionText;
+
+/// The same text for a release.
++ (NSString *)versionTextForRelease:(LCBRelease *)release;
+
 + (NSURL *)releasesPageURL;
 
 /// Validates release-meta.json. Returns nil for anything malformed or unsafe.

@@ -42,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// If an interrupted swap left a journal, undoes it. Returns YES if something was rolled back.
 + (BOOL)rollBackInterruptedRestoreWithJournal:(NSString *)journalPath error:(NSError **)error;
 
-/// Copies the running LCBackup dylib into the same place in the staged Tweaks folder, so the tool
+/// Copies the running LiveContainerBackupRestore dylib into the same place in the staged Tweaks folder, so the tool
 /// stays installed after the restore. Does nothing if the dylib is not inside a Tweaks folder.
 + (BOOL)preserveDylib:(nullable NSString *)dylibPath
         documentsPath:(NSString *)documentsPath

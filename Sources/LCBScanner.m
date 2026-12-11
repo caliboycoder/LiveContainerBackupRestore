@@ -7,7 +7,8 @@
 LCBPathDecision LCBDecisionForPath(NSString *relativePath, BOOL includeCaches) {
     NSArray<NSString *> *c = [relativePath componentsSeparatedByString:@"/"];
     NSUInteger n = c.count;
-    if (n >= 2 && [c[0] isEqualToString:LCBArchiveDocumentsDir] && [c[1] isEqualToString:LCBWorkFolderName]) {
+    if (n >= 2 && [c[0] isEqualToString:LCBArchiveDocumentsDir] &&
+        ([c[1] isEqualToString:LCBWorkFolderName] || [c[1] isEqualToString:LCBLegacyWorkFolderName])) {
         return LCBPathExclude; // this tool's own work folder
     }
     if (n == 2 && [c[0] isEqualToString:LCBArchiveAppGroupDir] && [c[1] isEqualToString:@"containerLock.plist"]) {
