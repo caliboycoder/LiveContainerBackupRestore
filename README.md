@@ -33,13 +33,13 @@ You need the backup when the old app was deleted, when you sign with a different
 
 1. Download `LCBackup.dylib` from [Releases](https://github.com/caliboycoder/LCBackup/releases/latest) to the Files app. Keep a copy in iCloud Drive next to your backups; you need it for restoring.
 2. In LiveContainer, open the **Tweaks** tab (top level, not inside a folder), tap **+** → **Import Tweak**, and choose `LCBackup.dylib`. Files at the top level of Tweaks are global tweaks and load into every app.
-3. Tap the **Sign** button (signature icon) at the top of the Tweaks tab.
+3. Tap the **Sign** button (signature icon, top right of the Tweaks tab) and wait until it finishes. Importing changes the file (LiveContainer adds an rpath), so the downloaded signature is no longer valid. iOS only loads the dylib after LiveContainer has signed it with your certificate. Opening any app in LiveContainer also signs it, because LiveContainer signs global tweaks before it launches an app.
 
 Now open any app in LiveContainer the normal way (not in a multitask window) and do a three-finger long press for 1 second. The LCBackup panel opens.
 
 ### Recommended: run LCBackup inside LiveContainer itself
 
-In LiveContainer go to **Settings**, scroll to the bottom, and tap the version text 5 times to show the developer options. Turn on **Load Tweaks to LiveContainer Itself**, then close LiveContainer from the app switcher and open it again. A floating LCBackup button appears in LiveContainer's own screen.
+First make sure the dylib is signed (step 3 above). With this option LiveContainer loads the dylib at startup, before it would sign anything. In LiveContainer go to **Settings**, scroll to the bottom, and tap the version text 5 times to show the developer options. Turn on **Load Tweaks to LiveContainer Itself**, then close LiveContainer from the app switcher and open it again. A floating LCBackup button appears in LiveContainer's own screen.
 
 Backups and restores are cleanest from there, because no app is running while its data is copied or replaced. It is also the only way to restore on a fresh install that has no apps yet.
 
@@ -119,6 +119,7 @@ LCBackup leaves them out by default. Backups are smaller and faster, and you los
 
 ## Troubleshooting
 
+- **"Failed to load tweaks … LCBackup.dylib … code signature invalid".** LiveContainer has not signed the dylib yet. Open the Tweaks tab and tap **Sign** (signature icon, top right). If that icon is missing, LiveContainer has no certificate yet; import it in Settings first. Alternatively, open any app in LiveContainer once. Then close LiveContainer in the app switcher and open it again. After you replace the dylib with a new version, sign again.
 - **Three-finger press does nothing.** Check that `LCBackup.dylib` is at the top level of the Tweaks tab, is not disabled, and was signed (Sign button). Open the app normally, not in a multitask window.
 - **No floating button in LiveContainer after a fresh install.** The Tweaks tab needs a second item (create a folder). Check that "Load Tweaks to LiveContainer Itself" is on and that the dylib is signed, then fully close and reopen LiveContainer.
 - **"Only one app's logins were readable from here."** Make the backup from LiveContainer itself instead (see above).
