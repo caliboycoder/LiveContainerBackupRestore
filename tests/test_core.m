@@ -16,7 +16,10 @@
 #include <AppleArchive/AppleArchive.h>
 #include <AppleArchive/AppleEncryptedArchive.h>
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 static int gFailures = 0;
 static int gChecks = 0;
@@ -175,6 +178,18 @@ static void BuildSource(void) {
     symlink("/tmp", [u1 stringByAppendingPathComponent:@"tmp"].fileSystemRepresentation);
     Write([docs stringByAppendingPathComponent:@"Data/Application/U2/Documents/b.txt"], @"second container");
     Write([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/shared.txt"], @"group data");
+    {
+        // Unix socket paths are limited to 104 bytes, so bind a relative name.
+        char cwd[PATH_MAX];
+        getcwd(cwd, sizeof(cwd));
+        chdir([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo"].fileSystemRepresentation);
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        struct sockaddr_un addr = {.sun_family = AF_UNIX};
+        strlcpy(addr.sun_path, ".40002", sizeof(addr.sun_path));
+        CHECK(bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0, @"bind socket");
+        close(fd);
+        chdir(cwd);
+    }
     Write([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/Library/Caches/c.bin"], @"cache");
 
     NSString *tweaks = [docs stringByAppendingPathComponent:@"Tweaks"];
@@ -329,6 +344,7 @@ static void TestRestore(void) {
     CHECK(Exists([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/Library/Caches"]));
     CHECK(!Exists([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/Library/Caches/c.bin"]));
     CHECK([Read([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/shared.txt"]) isEqualToString:@"group data"]);
+    CHECK(!Exists([docs stringByAppendingPathComponent:@"Data/AppGroup/group.demo/.40002"]), @"sockets are not backed up");
     CHECK(!Exists([docs stringByAppendingPathComponent:@"Data/Application/U1/tmp"]), @"tmp symlink left out");
     CHECK(IsSymlink([docs stringByAppendingPathComponent:@"Tweaks/TweakLoader.dylib"]), @"symlinks stay symlinks");
     CHECK([Read([docs stringByAppendingPathComponent:@"Tweaks/LiveContainerBackupRestore.dylib"]) isEqualToString:@"NEW"], @"running dylib preserved");
@@ -445,7 +461,14 @@ static void TestCancel(void) {
     CHECK([LCBOperations backupWithEnvironment:SourceEnv() request:req progress:nil cancelled:nil error:&error] == nil, @"short password refused");
 }
 
+static void WriteHostileTyped(NSString *path, const char **paths, const char *types, int count);
 static void WriteHostile(NSString *path, const char **paths, int count) {
+    char types[16];
+    for (int i = 0; i < count; i++) types[i] = strcmp(paths[i], "Documents") == 0 ? 'D' : 'F';
+    WriteHostileTyped(path, paths, types, count);
+}
+
+static void WriteHostileTyped(NSString *path, const char **paths, const char *types, int count) {
     AAByteStream file = AAFileStreamOpenWithPath(path.fileSystemRepresentation, O_CREAT | O_RDWR | O_TRUNC, 0644);
     AEAContext ctx = AEAContextCreateWithProfile(AEA_PROFILE__HKDF_SHA256_AESCTR_HMAC__SCRYPT__NONE);
     NSData *pw = LCBPasswordMaterial(@"correct horse");
@@ -454,13 +477,14 @@ static void WriteHostile(NSString *path, const char **paths, int count) {
     AAArchiveStream aa = AAEncodeArchiveOutputStreamOpen(enc, NULL, NULL, 0, 0);
     for (int i = 0; i < count; i++) {
         AAHeader h = AAHeaderCreate();
-        BOOL dir = strcmp(paths[i], "Documents") == 0;
-        AAHeaderSetFieldUInt(h, UINT32_MAX, AA_FIELD_TYP, dir ? AA_ENTRY_TYPE_DIR : AA_ENTRY_TYPE_REG);
+        BOOL dir = types[i] == 'D';
+        BOOL reg = types[i] == 'F';
+        AAHeaderSetFieldUInt(h, UINT32_MAX, AA_FIELD_TYP, (uint64_t)types[i]);
         AAHeaderSetFieldString(h, UINT32_MAX, AA_FIELD_PAT, paths[i], strlen(paths[i]));
         AAHeaderSetFieldUInt(h, UINT32_MAX, AA_FIELD_MOD, dir ? 0755 : 0644);
-        if (!dir) AAHeaderSetFieldBlob(h, UINT32_MAX, AA_FIELD_DAT, 4);
+        if (reg) AAHeaderSetFieldBlob(h, UINT32_MAX, AA_FIELD_DAT, 4);
         AAArchiveStreamWriteHeader(aa, h);
-        if (!dir) AAArchiveStreamWriteBlob(aa, AA_FIELD_DAT, "evil", 4);
+        if (reg) AAArchiveStreamWriteBlob(aa, AA_FIELD_DAT, "evil", 4);
         AAHeaderDestroy(h);
     }
     AAArchiveStreamClose(aa);
@@ -492,6 +516,16 @@ static void TestHostileArchive(void) {
     error = nil;
     CHECK(![LCBArchive extractArchiveAtPath:b password:@"correct horse" toDirectory:outB progress:nil error:&error], @"must fail");
     CHECK(!Exists([gRoot stringByAppendingPathComponent:@"hostile-b/evil.txt"]), @"path traversal blocked");
+
+    // Backups made before sockets were excluded contain an 'S' entry; it is skipped.
+    NSString *c = [gRoot stringByAppendingPathComponent:@"socket.lcbackup"];
+    const char *pathsC[] = {"Documents", "Documents/.40002", "Documents/ok.txt"};
+    WriteHostileTyped(c, pathsC, "DSF", 3);
+    NSString *outC = [gRoot stringByAppendingPathComponent:@"socket/out"];
+    [fm createDirectoryAtPath:outC withIntermediateDirectories:YES attributes:nil error:nil];
+    error = nil;
+    CHECK([LCBArchive extractArchiveAtPath:c password:@"correct horse" toDirectory:outC progress:nil error:&error], @"socket entry: %@", error);
+    CHECK(Exists([outC stringByAppendingPathComponent:@"Documents/ok.txt"]) && !Exists([outC stringByAppendingPathComponent:@"Documents/.40002"]));
 }
 
 int main(int argc, const char *argv[]) {

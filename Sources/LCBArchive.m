@@ -32,6 +32,10 @@ static const uint64_t LCBMaxMetaEntryBytes = 256 * 1024 * 1024;
     uint64_t expectedLinks;
     uint64_t expectedDirs;
     NSUInteger loggedFailures;
+    NSUInteger skippedSpecial;
+    NSString *firstFailure;
+    // Folder the current source tree is archived from (paths in callbacks are relative to it).
+    NSString *baseDir;
 }
 @property(nonatomic, copy) LCBByteProgress progress;
 @end
@@ -75,7 +79,18 @@ static int LCBWriteMessage(void *arg, AAEntryMessage message, const char *path, 
     }
     case AA_ENTRY_MESSAGE_SEARCH_EXCLUDE: {
         LCBPathDecision decision = LCBDecisionForPath(LCBPathString(path), job->includeCaches);
-        return decision == LCBPathExclude ? 1 : 0;
+        if (decision == LCBPathExclude) return 1;
+        // Sockets, pipes and device nodes are runtime objects (an app's IPC endpoints). They hold
+        // no data and Apple Archive cannot recreate them, so they are left out.
+        struct stat st;
+        NSString *full = [job->baseDir stringByAppendingPathComponent:LCBPathString(path)];
+        if (job->baseDir && lstat(full.fileSystemRepresentation, &st) == 0 && !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) &&
+            !S_ISLNK(st.st_mode)) {
+            job->skippedSpecial++;
+            LCBLog(@"backup: skipped special file %s (not a file, folder or link)", path);
+            return 1;
+        }
+        return 0;
     }
     case AA_ENTRY_MESSAGE_SEARCH_FAIL:
         LCBLog(@"backup: cannot read %s, skipped", path);
@@ -116,6 +131,13 @@ static int LCBExtractMessage(void *arg, AAEntryMessage message, const char *path
             uint64_t type = 0;
             int ti = AAHeaderGetKeyIndex(header, AA_FIELD_TYP);
             if (ti >= 0) AAHeaderGetFieldUInt(header, (uint32_t)ti, &type);
+            if (type != AA_ENTRY_TYPE_REG && type != AA_ENTRY_TYPE_DIR && type != AA_ENTRY_TYPE_LNK) {
+                // Socket, pipe or device node (older backups contain them): nothing to restore,
+                // and the app re-creates it when it runs.
+                job->skippedSpecial++;
+                LCBLog(@"restore: skipped special entry %@ (type %c)", p, (char)type);
+                return 1;
+            }
             int i = AAHeaderGetKeyIndex(header, AA_FIELD_DAT);
             uint64_t size = 0, offset = 0;
             if (i >= 0 && AAHeaderGetFieldBlob(header, (uint32_t)i, &size, &offset) == 0) {
@@ -141,6 +163,7 @@ static int LCBExtractMessage(void *arg, AAEntryMessage message, const char *path
     }
     case AA_ENTRY_MESSAGE_EXTRACT_FAIL:
         job->failedEntries++;
+        if (!job->firstFailure) job->firstFailure = LCBPathString(path);
         if (job->loggedFailures++ < 50) LCBLog(@"restore: failed to extract %s (errno %d: %s)", path, errno, strerror(errno));
         return 0;
     default:
@@ -325,6 +348,7 @@ static BOOL LCBVerifyExtraction(LCBArchiveJob *job, NSString *directory, NSStrin
                 failure = LCBMakeError(LCBErrorCancelled, @"Backup cancelled.");
                 break;
             }
+            job->baseDir = source.baseDir;
             AAPathList list = AAPathListCreateWithDirectoryContents(source.baseDir.fileSystemRepresentation, source.subpath.fileSystemRepresentation,
                                                                     (__bridge void *)job, LCBWriteMessage, 0, 0);
             if (!list) {
@@ -506,7 +530,10 @@ static BOOL LCBVerifyExtraction(LCBArchiveJob *job, NSString *directory, NSStrin
 #endif
         if (closeResult < 0 && !failure) {
             NSString *summary = nil;
-            BOOL complete = job->failedEntries == 0 && LCBVerifyExtraction(job, directory, &summary);
+            BOOL complete = LCBVerifyExtraction(job, directory, &summary) && job->failedEntries == 0;
+            if (job->failedEntries > 0) {
+                summary = [NSString stringWithFormat:@"%lu entries failed, first: %@; %@", (unsigned long)job->failedEntries, job->firstFailure, summary];
+            }
             LCBLog(@"restore: finishing the unpacked files reported an error (errno %d: %s); check: %@ -> %@", closeErrno, strerror(closeErrno),
                    summary, complete ? @"complete, continuing" : @"incomplete");
             if (!complete) {
@@ -526,6 +553,9 @@ static BOOL LCBVerifyExtraction(LCBArchiveJob *job, NSString *directory, NSStrin
     AAByteStreamClose(file);
     AEAContextDestroy(context);
 
+    if (job->skippedSpecial > 0) {
+        LCBLog(@"restore: skipped %lu special entries (sockets/pipes)", (unsigned long)job->skippedSpecial);
+    }
     if (!failure && job->failedEntries > 0) {
         failure = LCBMakeError(LCBErrorIO, @"%lu files could not be unpacked. Nothing was changed. See the LiveContainerBackupRestore log.",
                                (unsigned long)job->failedEntries);
