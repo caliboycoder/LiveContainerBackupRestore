@@ -13,7 +13,7 @@ CORE=(Sources/LCBCommon.m Sources/LCBEnvironment.m Sources/LCBSigning.m Sources/
       Sources/LCBSettings.m)
 
 clang -fobjc-arc -fmodules -Wall -Wextra -Wno-unused-parameter -Werror -g -fsanitize=address,undefined \
-  -DLCB_VERSION='"test"' -ISources "${CORE[@]}" tests/test_core.m \
+  -DLCB_VERSION='"test"' -DLCB_TESTING -ISources "${CORE[@]}" tests/test_core.m \
   -framework Foundation -framework Security -lAppleArchive -o "$OUT/test_core"
 
 "$OUT/test_core" "$WORK"

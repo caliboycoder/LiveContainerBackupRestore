@@ -5,7 +5,11 @@
 #include <AppleArchive/AppleEncryptedArchive.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fts.h>
+#include <sys/stat.h>
 #include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
 
 /// Per-entry fields stored in the archive. Owner and group are left out: every file in an app
 /// container belongs to the "mobile" user, and setting them would fail without root.
@@ -22,6 +26,12 @@ static const uint64_t LCBMaxMetaEntryBytes = 256 * 1024 * 1024;
     CFAbsoluteTime lastReportTime;
     NSUInteger unsafeEntries;
     NSUInteger failedEntries;
+    // What the archive says should end up on disk (entries that are extracted).
+    uint64_t expectedFiles;
+    uint64_t expectedBytes;
+    uint64_t expectedLinks;
+    uint64_t expectedDirs;
+    NSUInteger loggedFailures;
 }
 @property(nonatomic, copy) LCBByteProgress progress;
 @end
@@ -103,17 +113,35 @@ static int LCBExtractMessage(void *arg, AAEntryMessage message, const char *path
         }
         AAHeader header = (AAHeader)data;
         if (header) {
+            uint64_t type = 0;
+            int ti = AAHeaderGetKeyIndex(header, AA_FIELD_TYP);
+            if (ti >= 0) AAHeaderGetFieldUInt(header, (uint32_t)ti, &type);
             int i = AAHeaderGetKeyIndex(header, AA_FIELD_DAT);
             uint64_t size = 0, offset = 0;
             if (i >= 0 && AAHeaderGetFieldBlob(header, (uint32_t)i, &size, &offset) == 0) {
                 job->completed += size;
             }
+            if (type == AA_ENTRY_TYPE_REG) {
+                job->expectedFiles++;
+                job->expectedBytes += size;
+            } else if (type == AA_ENTRY_TYPE_LNK) {
+                job->expectedLinks++;
+            } else if (type == AA_ENTRY_TYPE_DIR) {
+                job->expectedDirs++;
+            }
         }
         return LCBReport(job, job->completed, NO);
     }
+    case AA_ENTRY_MESSAGE_EXTRACT_ATTRIBUTES: {
+        // The owner always keeps read/write access, so the swap and later cleanup never hit a
+        // read-only file or folder.
+        AAEntryAttributes *attrs = (AAEntryAttributes *)data;
+        if (attrs && attrs->MOD) attrs->mod |= 0600;
+        return 0;
+    }
     case AA_ENTRY_MESSAGE_EXTRACT_FAIL:
         job->failedEntries++;
-        LCBLog(@"restore: failed to extract %s", path);
+        if (job->loggedFailures++ < 50) LCBLog(@"restore: failed to extract %s (errno %d: %s)", path, errno, strerror(errno));
         return 0;
     default:
         return 0;
@@ -186,6 +214,44 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     *fileOut = file;
     *contextOut = context;
     return decrypted;
+}
+
+/// Walks the unpacked tree and checks it against what the archive announced: the same number of
+/// regular files with the same total size, and the same number of symlinks and folders.
+static BOOL LCBVerifyExtraction(LCBArchiveJob *job, NSString *directory, NSString **summary) {
+    uint64_t files = 0, bytes = 0, links = 0, dirs = 0;
+    char *const roots[] = {(char *)directory.fileSystemRepresentation, NULL};
+    FTS *fts = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    if (!fts) {
+        if (summary) *summary = @"cannot read the unpacked folder";
+        return NO;
+    }
+    FTSENT *e;
+    while ((e = fts_read(fts))) {
+        if (e->fts_level == 0) continue; // the staging folder itself
+        switch (e->fts_info) {
+        case FTS_F:
+            files++;
+            bytes += e->fts_statp ? (uint64_t)e->fts_statp->st_size : 0;
+            break;
+        case FTS_SL:
+        case FTS_SLNONE:
+            links++;
+            break;
+        case FTS_D:
+            dirs++;
+            break;
+        default:
+            break;
+        }
+    }
+    fts_close(fts);
+    BOOL ok = files == job->expectedFiles && bytes == job->expectedBytes && links == job->expectedLinks && dirs >= job->expectedDirs;
+    if (summary) {
+        *summary = [NSString stringWithFormat:@"files %llu/%llu, bytes %llu/%llu, links %llu/%llu, folders %llu/%llu", files, job->expectedFiles, bytes,
+                                              job->expectedBytes, links, job->expectedLinks, dirs, job->expectedDirs];
+    }
+    return ok;
 }
 
 @implementation LCBArchive
@@ -407,8 +473,9 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     NSError *failure = nil;
 
     AAArchiveStream decoder = AADecodeArchiveInputStreamOpen(decrypted, (__bridge void *)job, LCBExtractMessage, 0, 0);
+    // Plain files only: no automatic clones or sparse files, which only add work at close time.
     AAArchiveStream extractor = AAExtractArchiveOutputStreamOpen(directory.fileSystemRepresentation, (__bridge void *)job, LCBExtractMessage,
-                                                                 AA_FLAG_IGNORE_EPERM, 0);
+                                                                 AA_FLAG_IGNORE_EPERM | AA_FLAG_EXTRACT_NO_AUTO_DEDUP | AA_FLAG_EXTRACT_NO_AUTO_SPARSE, 0);
     if (!decoder || !extractor) {
         failure = LCBMakeError(LCBErrorGeneric, @"Could not open the archive reader.");
     } else {
@@ -421,9 +488,38 @@ static AAByteStream LCBOpenDecryption(NSString *path, NSString *password, AAByte
     if (failure && extractor) {
         AAArchiveStreamCancel(extractor);
     }
-    // Closing the extractor applies delayed attributes; its result matters.
-    if (extractor && AAArchiveStreamClose(extractor) < 0 && !failure) {
-        failure = LCBMakeError(LCBErrorIO, @"Finishing the unpacked files failed.");
+    // Closing the extractor finishes delayed work (folder attributes, some writes). On iOS it can
+    // fail without a reason. If every entry finished and the unpacked tree matches the archive
+    // exactly, the restore can go on; otherwise it stops and nothing is replaced.
+    if (extractor) {
+        errno = 0;
+        int closeResult = AAArchiveStreamClose(extractor);
+        int closeErrno = errno;
+#ifdef LCB_TESTING
+        if (getenv("LCB_TEST_FAIL_CLOSE")) {
+            closeResult = -1;
+            if (atoi(getenv("LCB_TEST_FAIL_CLOSE")) == 2) {
+                LCBLog(@"test: removing one unpacked file");
+                system([NSString stringWithFormat:@"find '%@' -type f -name '*.txt' | head -1 | xargs rm -f", directory].UTF8String);
+            }
+        }
+#endif
+        if (closeResult < 0 && !failure) {
+            NSString *summary = nil;
+            BOOL complete = job->failedEntries == 0 && LCBVerifyExtraction(job, directory, &summary);
+            LCBLog(@"restore: finishing the unpacked files reported an error (errno %d: %s); check: %@ -> %@", closeErrno, strerror(closeErrno),
+                   summary, complete ? @"complete, continuing" : @"incomplete");
+            if (!complete) {
+                uint64_t freeBytes = LCBAvailableBytes(directory);
+                if (closeErrno == ENOSPC || (freeBytes > 0 && freeBytes < 128ull * 1024 * 1024)) {
+                    failure = LCBMakeError(LCBErrorNoSpace, @"The iPhone ran out of storage while unpacking (%@ free). Free up space and try again.",
+                                           LCBFormatBytes(freeBytes));
+                } else {
+                    failure = LCBMakeError(LCBErrorIO, @"Finishing the unpacked files failed (%s; %@). Nothing was changed. Please share the log.",
+                                           closeErrno ? strerror(closeErrno) : "no reason given", summary ?: @"");
+                }
+            }
+        }
     }
     if (decoder) AAArchiveStreamClose(decoder);
     AAByteStreamClose(decrypted);

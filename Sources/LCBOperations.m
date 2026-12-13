@@ -297,7 +297,9 @@ static void LCBReportPhase(LCBPhaseProgress progress, NSString *phase, double fr
     if (![fm createDirectoryAtPath:staging withIntermediateDirectories:YES attributes:nil error:error]) {
         return nil;
     }
-    LCBLog(@"restore: start from %@ (%@)", path.lastPathComponent, LCBFormatBytes(info.dataBytes));
+    LCBLog(@"restore: start from %@ (%@ of data, %@ free, LiveContainer %@ -> %@, team %@ -> %@)", path.lastPathComponent,
+           LCBFormatBytes(info.dataBytes), LCBFormatBytes(available), info.sourceLCVersion ?: @"?", env.lcVersion ?: @"?", info.sourceTeamID ?: @"?",
+           env.teamID ?: @"?");
 
     uint64_t total = MAX(info.dataBytes, 1);
     NSString *sizeText = LCBFormatBytes(info.dataBytes);

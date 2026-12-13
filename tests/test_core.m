@@ -388,6 +388,25 @@ static void TestCrashRollback(void) {
     CHECK(!Exists([env.workPath stringByAppendingPathComponent:@"staging"]) && !Exists([env.workPath stringByAppendingPathComponent:@"previous"]));
 }
 
+static void TestCloseFailureFallback(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *out = [gRoot stringByAppendingPathComponent:@"closefail/ok"];
+    [fm createDirectoryAtPath:out withIntermediateDirectories:YES attributes:nil error:nil];
+    setenv("LCB_TEST_FAIL_CLOSE", "1", 1);
+    NSError *error = nil;
+    BOOL ok = [LCBArchive extractArchiveAtPath:gBackupPath password:@"correct horse" toDirectory:out progress:nil error:&error];
+    CHECK(ok, @"a complete extraction continues when close reports an error: %@", error);
+    CHECK([Read([out stringByAppendingPathComponent:@"Documents/Data/Application/U1/Documents/notes.txt"]) isEqualToString:@"notes"]);
+
+    NSString *bad = [gRoot stringByAppendingPathComponent:@"closefail/bad"];
+    [fm createDirectoryAtPath:bad withIntermediateDirectories:YES attributes:nil error:nil];
+    setenv("LCB_TEST_FAIL_CLOSE", "2", 1);
+    error = nil;
+    ok = [LCBArchive extractArchiveAtPath:gBackupPath password:@"correct horse" toDirectory:bad progress:nil error:&error];
+    CHECK(!ok && [error.localizedDescription containsString:@"files"], @"an incomplete extraction stops: %@", error);
+    unsetenv("LCB_TEST_FAIL_CLOSE");
+}
+
 static void TestMigrationAndNames(void) {
     NSString *home = [gRoot stringByAppendingPathComponent:@"migrate/home"];
     Write([home stringByAppendingPathComponent:@"Documents/LCBackup/settings.plist"], @"old settings");
@@ -491,6 +510,7 @@ int main(int argc, const char *argv[]) {
         TestInspect();
         TestRestore();
         TestCrashRollback();
+        TestCloseFailureFallback();
         TestMigrationAndNames();
         TestCancel();
         TestHostileArchive();
